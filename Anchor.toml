@@ -1,0 +1,16 @@
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+rug_pull = "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+
+[programs.devnet]
+rug_pull = "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test --manifest-path tests/magicsvm/Cargo.toml -- --nocapture"

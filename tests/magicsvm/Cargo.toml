@@ -1,0 +1,21 @@
+[package]
+name = "rug-pull-magicsvm-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+
+[dev-dependencies]
+anchor-lang = "=1.0.2"
+rug-pull = { path = "../../programs/rug-pull", features = ["no-entrypoint"] }
+ephemeral-rollups-sdk = { version = "0.16.2", features = ["anchor", "access-control", "vrf"] }
+magicsvm = "0.3.1"
+test-utils = { path = "../test-utils/rust", features = ["anchor"] }
+solana-address = "~2.6.1"
+solana-instruction = "~3.4.0"
+solana-keypair = "3.1.2"
+solana-signer = "3.0.1"
+solana-native-token = "3"
