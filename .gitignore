@@ -1,0 +1,11 @@
+node_modules
+target
+.anchor
+.env*
+!.env.example
+*-keypair.json
+id.json
+keypairs/
+test-ledger
+.next
+.vercel
