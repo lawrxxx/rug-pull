@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #07060b;
+  --color-panel: #14111f;
+  --color-acid: #b6ff3b;
+  --color-rug: #ff2e63;
+  --color-pump: #7c5cff;
+  --color-gold: #ffd23f;
+  --font-display: "Arial Black", "Helvetica Neue", Impact, system-ui, sans-serif;
+}
+
+html, body { background: var(--color-ink); color: #f4f1ff; }
+body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+
+.display { font-family: var(--font-display); letter-spacing: -0.03em; }
+.glow-acid { text-shadow: 0 0 24px rgb(182 255 59 / 0.55); }
+.glow-rug { text-shadow: 0 0 24px rgb(255 46 99 / 0.6); }
+
+.btn, .btn-acid, .btn-rug, .btn-ghost {
+  font-family: var(--font-display); letter-spacing: -0.03em; text-transform: uppercase;
+  border-radius: 1rem; padding: 1rem 1.5rem; font-size: 1.125rem; transition: transform .1s; display: inline-block;
+}
+.btn:active, .btn-acid:active, .btn-rug:active, .btn-ghost:active { transform: scale(.95); }
+.btn:disabled, .btn-acid:disabled, .btn-rug:disabled, .btn-ghost:disabled { opacity: .4; transform: none; }
+.btn-acid { background: var(--color-acid); color: var(--color-ink); box-shadow: 0 6px 0 #5f8f12; }
+.btn-rug { background: var(--color-rug); color: #fff; box-shadow: 0 6px 0 #8f1235; }
+.btn-ghost { border: 2px solid rgb(255 255 255 / .2); color: #fff; }
+.card { border-radius: 1.5rem; border: 1px solid rgb(255 255 255 / .1); background: var(--color-panel); padding: 1.25rem; }
+
+@keyframes wobble { 0%,100% { transform: rotate(-3deg) } 50% { transform: rotate(3deg) } }
+.wobble { animation: wobble 1.6s ease-in-out infinite; }
+
+@keyframes pop { 0% { transform: scale(.6); opacity: 0 } 70% { transform: scale(1.08) } 100% { transform: scale(1); opacity: 1 } }
+.pop { animation: pop .45s cubic-bezier(.2,1.4,.4,1) both; }
+
+@keyframes flip { 0% { transform: rotateY(90deg) } 100% { transform: rotateY(0) } }
+.flip { animation: flip .5s ease-out both; backface-visibility: hidden; }
+
+@keyframes drain { 0% { height: 100% } 100% { height: 0% } }
+.drain { animation: drain 2.4s cubic-bezier(.7,0,.3,1) .4s both; }
+
+@keyframes float-up { 0% { transform: translateY(0); opacity: 1 } 100% { transform: translateY(-120px); opacity: 0 } }
+.coin { animation: float-up 1.4s ease-out infinite; }
+
+@keyframes shake { 0%,100% { transform: translateX(0) } 25% { transform: translateX(-6px) } 75% { transform: translateX(6px) } }
+.shake { animation: shake .3s linear 3; }
+
+.marquee { animation: marquee 18s linear infinite; }
+@keyframes marquee { from { transform: translateX(0) } to { transform: translateX(-50%) } }
+
+.wallet-adapter-button-trigger { background: var(--color-pump) !important; border-radius: 1rem !important; font-weight: 800 !important; }
