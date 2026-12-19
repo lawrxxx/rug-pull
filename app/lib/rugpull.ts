@@ -271,10 +271,6 @@ export class RugClient {
     const pdas = [this.lobbyPda(l.lobbyId), ...activePlayers(l).map((p) => this.seatPda(l.lobbyId, p))];
     const end = Date.now() + timeoutMs;
     for (const pda of pdas) {
-      while (!(await this.base.getAccountInfo(pda))?.owner.equals(this.programId) === false) {
-        // base owner flips to the delegation program once delegated
-        break;
-      }
       while (Date.now() < end) {
         const info = await er.getAccountInfo(pda).catch(() => null);
         if (info) break;
