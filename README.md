@@ -11,7 +11,9 @@ Among Us for crypto friends: a social deduction game on Solana, running inside a
 - Dev eliminated → surviving holders split the treasury. Dev reaches the final 2 → the dev takes it all. 5% protocol fee.
 - Free mode: stake 0, points only, for demos.
 
-**Devnet program id:** `CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8`
+**Devnet program id:** `CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8` ([explorer](https://explorer.solana.com/address/CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8?cluster=devnet))
+
+Verified on devnet with `npm run simulate`: 5 bots joined lobby, delegated to the MagicBlock TEE, VRF assigned roles, seats stayed unreadable to other players, 3 rounds ran on the ER, settle committed back to Solana, and the dev was paid 0.0475 SOL (0.05 pot − 5% fee). [payout tx](https://explorer.solana.com/tx/5q7rd3kNYB7cG1bUZFHXyLghKTdYquduEZfYP9R1xAX1D63ri35mCmeD5wKhSt9v2wFfdZdxEen5MrFG6v8KxADn?cluster=devnet)
 
 ## Repo layout
 
@@ -45,7 +47,13 @@ npm run build      # must pass before deploying
 FUNDER_KEYPAIR=~/.config/solana/id.json STAKE_SOL=0.01 npm run simulate
 ```
 
-Deploying the program yourself: `anchor build && anchor deploy --provider.cluster devnet`. Then put the new id in `declare_id!`, `Anchor.toml`, `app/lib/idl/rug_pull.json` (copy from `target/idl`) and `NEXT_PUBLIC_PROGRAM_ID`.
+Deploying the program yourself: devnet has SIMD-0500 active, which rejects new sBPF v0/v1/v2 programs, so build for **sBPF v3** and deploy with a 4.x CLI:
+
+```bash
+cargo-build-sbf --manifest-path programs/rug-pull/Cargo.toml --arch v3   # from Solana CLI 3.1.x
+solana program deploy target/deploy/rug_pull.so --program-id target/deploy/rug_pull-keypair.json --url devnet --use-rpc   # Solana CLI 4.5
+```
+ Then put the new id in `declare_id!`, `Anchor.toml`, `app/lib/idl/rug_pull.json` (copy from `target/idl`) and `NEXT_PUBLIC_PROGRAM_ID`.
 
 ## Deploy (Vercel)
 

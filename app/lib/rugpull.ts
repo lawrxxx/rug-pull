@@ -99,6 +99,8 @@ export interface ClientConfig {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const coder = new BorshAccountsCoder(rawIdl as any);
+const camel = (o: any): any =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), v]));
 
 export class RugClient {
   readonly base: Connection;
@@ -163,7 +165,7 @@ export class RugClient {
 
   // ───────── reads ─────────
   decodeLobby(data: Buffer): Lobby {
-    return coder.decode("Lobby", data) as any as Lobby;
+    return camel(coder.decode("Lobby", data)) as Lobby;
   }
 
   /** Reads the lobby from the ER while delegated, else from Solana. */
@@ -191,7 +193,7 @@ export class RugClient {
       const info = await c.getAccountInfo(pda).catch(() => null);
       if (info && info.data.length > 8) {
         try {
-          return coder.decode("Seat", info.data) as any as Seat;
+          return camel(coder.decode("Seat", info.data)) as Seat;
         } catch {}
       }
     }
