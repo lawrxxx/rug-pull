@@ -29,7 +29,7 @@ use ephemeral_rollups_sdk::vrf::instructions::{
 };
 use ephemeral_rollups_sdk::vrf::types::SerializableAccountMeta;
 
-declare_id!("3NiD5LsLeB21vVoybNVsmRTsGrWBbiDsEY6SWp7pCQ84");
+declare_id!("CEuTbCFuYJM8fzguhaEH4G3mh8oT6ppKxX4E4cka4fdw");
 
 /// The only ER validator games may be delegated to: MagicBlock's TEE
 /// (Intel TDX) validator behind devnet-tee / mainnet-tee.magicblock.app.
