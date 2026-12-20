@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ACCESSORIES, Degen, PALETTE, Silhouette } from "@/components/Degen";
 import { CandleTimer, CoinRain, DevRunsOff, Liquidation, Stage, Treadmill, Vault } from "@/components/Scenes";
+import { useTeeAttestation, type Attestation } from "@/lib/attest";
 import { loadBurner } from "@/lib/burner";
 import { demoLobby } from "@/lib/demo";
 import { DISCUSS_SECS, ER_URL, EXPLORER_CLUSTER, IS_MAINNET, ER_VALIDATOR, ER_WS_URL, PROGRAM_ID, RPC_URL, VOTE_SECS } from "@/lib/config";
@@ -33,6 +34,7 @@ export default function Game({ id }: { id: string }) {
   const [myVote, setMyVote] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const lastRound = useRef(0);
+  const attestation = useTeeAttestation(ER_URL, !search.get("demo"));
   const auto = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -269,6 +271,13 @@ export default function Game({ id }: { id: string }) {
   return (
     <Shell>
       <TopBar id={id} pot={lobby.stake.isZero() ? null : pot} />
+      {demo ? (
+        <div className="mt-3 rounded-xl border-2 border-dashed border-[#ffd23f] px-3 py-2 text-center text-sm font-extrabold text-[#ffd23f]">
+          PREVIEW · simulated players · no transactions are sent
+        </div>
+      ) : (
+        <PrivacyStrip a={attestation} />
+      )}
 
       {reveal && <RevealOverlay lobby={reveal} label={label} onDone={() => setReveal(null)} />}
       {editing && joined && lobby.phase === PHASE.LOBBY && (
@@ -699,4 +708,21 @@ function Row({ k, v }: { k: string; v: string }) {
 }
 function Err({ err }: { err: string | null }) {
   return err ? <p className="card mt-4 break-words !border-danger !bg-danger/20 text-sm">{err}</p> : null;
+}
+
+/** Live TEE attestation of the ER endpoint. Never shows "verified" unless the SDK check passed. */
+function PrivacyStrip({ a }: { a: Attestation | null }) {
+  if (!a) return null;
+  const tone = a.state === "verified" ? "#8bea3c" : a.state === "failed" ? "#ff3b5c" : "#cfe9ff";
+  const text =
+    a.state === "verified"
+      ? "🔒 secrets run inside a hardware-sealed rollup · Intel TDX attestation checked just now"
+      : a.state === "failed"
+        ? `⚠️ couldn't verify the private rollup's hardware attestation (${a.error}). Roles are still access-controlled by MagicBlock, but this browser didn't confirm the TEE.`
+        : "checking the private rollup's hardware attestation…";
+  return (
+    <div className="mt-3 rounded-xl px-3 py-2 text-center text-xs font-bold" style={{ color: tone, background: "#12163a" }}>
+      {text}
+    </div>
+  );
 }

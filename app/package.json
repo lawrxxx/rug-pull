@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "simulate": "tsx ../scripts/simulate.ts"
+    "simulate": "tsx ../scripts/simulate.ts",
+    "verify-tee": "tsx ../scripts/verify-tee.ts"
   },
   "dependencies": {
     "@coral-xyz/anchor": "0.32.1",
