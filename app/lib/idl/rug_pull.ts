@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/rug_pull.json`.
  */
 export type RugPull = {
-  "address": "9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ",
+  "address": "HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB",
   "metadata": {
     "name": "rugPull",
     "version": "0.1.0",
@@ -360,40 +360,7 @@ export type RugPull = {
             ],
             "program": {
               "kind": "const",
-              "value": [
-                127,
-                198,
-                118,
-                242,
-                201,
-                230,
-                183,
-                122,
-                120,
-                2,
-                253,
-                105,
-                115,
-                187,
-                104,
-                155,
-                16,
-                81,
-                85,
-                125,
-                229,
-                233,
-                21,
-                28,
-                224,
-                28,
-                100,
-                90,
-                207,
-                209,
-                17,
-                196
-              ]
+              "value": [252, 113, 146, 181, 131, 249, 145, 231, 217, 93, 252, 220, 193, 64, 47, 40, 144, 5, 121, 208, 17, 226, 85, 104, 174, 160, 176, 180, 147, 19, 213, 172]
             }
           }
         },
@@ -489,7 +456,7 @@ export type RugPull = {
         },
         {
           "name": "ownerProgram",
-          "address": "9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ"
+          "address": "HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB"
         },
         {
           "name": "delegationProgram",
