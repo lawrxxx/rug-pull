@@ -3,14 +3,14 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-rug_pull = "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+rug_pull = "9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ"
 
 [programs.devnet]
-rug_pull = "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+rug_pull = "9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ"
 
 [programs.mainnet]
 # replace with the mainnet program id after `anchor keys sync` / first deploy
-rug_pull = "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+rug_pull = "9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ"
 
 [provider]
 cluster = "devnet"

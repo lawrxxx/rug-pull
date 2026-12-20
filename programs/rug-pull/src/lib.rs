@@ -29,7 +29,7 @@ use ephemeral_rollups_sdk::vrf::instructions::{
 };
 use ephemeral_rollups_sdk::vrf::types::SerializableAccountMeta;
 
-declare_id!("CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8");
+declare_id!("9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ");
 
 pub const LOBBY_SEED: &[u8] = b"lobby";
 pub const SEAT_SEED: &[u8] = b"seat";
@@ -45,7 +45,7 @@ pub const FEE_BPS: u64 = 500;
 pub const BURNER_TOPUP: u64 = 10_000_000;
 /// Protocol fee recipient (devnet).
 #[cfg(not(feature = "mainnet"))]
-pub const FEE_WALLET: Pubkey = pubkey!("CdWUydXEY2UqZUPgVf4kfjJGPmg8DqofT15vXhD3bZRM");
+pub const FEE_WALLET: Pubkey = pubkey!("6jfeSTWikUNRPZtepQqtFyWXyGbFqbuxC9m8rb7tQw9o");
 // Set your mainnet fee wallet here, then delete the compile_error! line.
 #[cfg(feature = "mainnet")]
 compile_error!("set the mainnet FEE_WALLET in programs/rug-pull/src/lib.rs before building with --features mainnet");

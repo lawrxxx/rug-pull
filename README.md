@@ -11,9 +11,9 @@ Among Us for crypto friends: a social deduction game on Solana, running inside a
 - Dev eliminated → surviving holders split the treasury. Dev reaches the final 2 → the dev takes it all. 5% protocol fee.
 - Free mode: stake 0, points only, for demos.
 
-**Devnet program id:** `CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8` ([explorer](https://explorer.solana.com/address/CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8?cluster=devnet))
+**Devnet program id:** `9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ` ([explorer](https://explorer.solana.com/address/9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ?cluster=devnet))
 
-Verified on devnet with `npm run simulate`: 5 bots joined lobby, delegated to the MagicBlock TEE, VRF assigned roles, seats stayed unreadable to other players, 3 rounds ran on the ER, settle committed back to Solana, and the dev was paid 0.0475 SOL (0.05 pot − 5% fee). [payout tx](https://explorer.solana.com/tx/5q7rd3kNYB7cG1bUZFHXyLghKTdYquduEZfYP9R1xAX1D63ri35mCmeD5wKhSt9v2wFfdZdxEen5MrFG6v8KxADn?cluster=devnet)
+Verified on devnet with `npm run simulate`: 5 bots joined lobby, delegated to the MagicBlock TEE, VRF assigned roles, seats stayed unreadable to other players, 3 rounds ran on the ER, settle committed back to Solana, and the dev was paid 0.0475 SOL (0.05 pot − 5% fee). [payout tx](https://explorer.solana.com/tx/3BEFrLBqEc3Qt3BNK4XoGYVJePyVZxwVJnbJus92tV6C9WxxhVY3EF3R5gtvL93bnvDUw5rs63xDi6QEtk2fSUzb?cluster=devnet)
 
 ## Repo layout
 
@@ -66,7 +66,7 @@ solana program deploy target/deploy/rug_pull.so --program-id target/deploy/rug_p
 | `NEXT_PUBLIC_ER_URL` | `https://devnet-tee.magicblock.app` |
 | `NEXT_PUBLIC_ER_WS_URL` | `wss://devnet-tee.magicblock.app` (optional) |
 | `NEXT_PUBLIC_ER_VALIDATOR` | `MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo` (optional) |
-| `NEXT_PUBLIC_PROGRAM_ID` | `CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8` |
+| `NEXT_PUBLIC_PROGRAM_ID` | `9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ` |
 | `NEXT_PUBLIC_SITE_URL` | optional: `https://rug-pull-three.vercel.app` (defaults to the Vercel production domain) |
 
 3. Deploy. `/lobby/<id>` links open straight into a lobby, and the Open Graph and Twitter preview images are generated at `/opengraph-image`.

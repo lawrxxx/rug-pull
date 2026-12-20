@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/rug_pull.json`.
  */
 export type RugPull = {
-  "address": "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8",
+  "address": "9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ",
   "metadata": {
     "name": "rugPull",
     "version": "0.1.0",
@@ -361,38 +361,38 @@ export type RugPull = {
             "program": {
               "kind": "const",
               "value": [
-                167,
-                67,
-                199,
-                9,
-                121,
-                23,
-                235,
-                174,
-                176,
-                42,
-                112,
-                218,
-                159,
-                144,
-                49,
-                79,
-                163,
-                8,
-                67,
-                197,
-                78,
-                114,
-                52,
-                108,
-                85,
-                224,
-                115,
-                86,
-                99,
-                32,
+                127,
+                198,
+                118,
+                242,
+                201,
+                230,
+                183,
+                122,
+                120,
+                2,
                 253,
-                157
+                105,
+                115,
+                187,
+                104,
+                155,
+                16,
+                81,
+                85,
+                125,
+                229,
+                233,
+                21,
+                28,
+                224,
+                28,
+                100,
+                90,
+                207,
+                209,
+                17,
+                196
               ]
             }
           }
@@ -482,7 +482,7 @@ export type RugPull = {
         },
         {
           "name": "ownerProgram",
-          "address": "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+          "address": "9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ"
         },
         {
           "name": "delegationProgram",
@@ -823,7 +823,7 @@ export type RugPull = {
         {
           "name": "feeWallet",
           "writable": true,
-          "address": "CdWUydXEY2UqZUPgVf4kfjJGPmg8DqofT15vXhD3bZRM"
+          "address": "6jfeSTWikUNRPZtepQqtFyWXyGbFqbuxC9m8rb7tQw9o"
         },
         {
           "name": "payer",
