@@ -1563,11 +1563,16 @@ export type RugPull = {
     },
     {
       "code": 6016,
+      "name": "stakeTooSmall",
+      "msg": "Stake must be 0 (free) or at least 0.001 SOL"
+    },
+    {
+      "code": 6017,
       "name": "badValidator",
       "msg": "Games may only be delegated to the MagicBlock TEE validator"
     },
     {
-      "code": 6017,
+      "code": 6018,
       "name": "permissionMissing",
       "msg": "Every seat needs its private permission before roles are dealt"
     }

@@ -145,7 +145,7 @@ impl Game {
     }
 
     fn payout(&mut self) -> Vec<i64> {
-        let before: Vec<u64> = self.bots.iter().map(|b| self.svm.get_account(&b.wallet.pubkey()).unwrap().lamports).collect();
+        let before: Vec<u64> = self.bots.iter().map(|b| self.svm.get_account(&b.wallet.pubkey()).map_or(0, |a| a.lamports)).collect();
         let w = self.bots[1].wallet.insecure_clone();
         let players: Vec<AccountMeta> = self.bots.iter().map(|b| AccountMeta::new(b.key(), false)).collect();
         let payout = client_ix(
@@ -171,7 +171,7 @@ impl Game {
         self.bots
             .iter()
             .enumerate()
-            .map(|(i, b)| self.svm.get_account(&b.wallet.pubkey()).unwrap().lamports as i64 - before[i] as i64)
+            .map(|(i, b)| self.svm.get_account(&b.wallet.pubkey()).map_or(0, |a| a.lamports) as i64 - before[i] as i64)
             .collect()
     }
 
@@ -758,4 +758,37 @@ fn payout_cannot_run_twice_or_before_settlement() {
     let w2 = g2.bots[1].wallet.insecure_clone();
     let stolen = p(&g2, wrong);
     assert!(!g2.try_send(TransactionTarget::Base, &[&w2], vec![stolen]), "refund paid to a non-player");
+}
+
+#[test]
+fn dust_stakes_are_rejected() {
+    // a 0.0005 SOL lobby could be bricked by a player who empties their wallet
+    let mut g = Game::new(9020, 0, 0);
+    let a = g.add_bot();
+    let w = g.bots[a].wallet.insecure_clone();
+    let tiny = g.join_ix(a, 500_000);
+    assert!(!g.try_send(TransactionTarget::Base, &[&w], vec![tiny]), "dust stake accepted");
+    let ok = g.join_ix(a, 1_000_000);
+    assert!(g.try_send(TransactionTarget::Base, &[&w], vec![ok]), "minimum stake works");
+}
+
+#[test]
+fn payout_survives_a_player_who_emptied_their_wallet() {
+    let mut g = Game::new(9021, 5, 1_000_000);
+    // player 3 drains their wallet completely (account disappears)
+    let w3 = g.bots[3].wallet.insecure_clone();
+    let bal = g.svm.get_account(&w3.pubkey()).unwrap().lamports;
+    let drain = solana_instruction::Instruction::new_with_bincode(
+        as_address(system_program::ID),
+        &(2u32, bal - 5000), // SystemInstruction::Transfer
+        vec![
+            solana_instruction::AccountMeta::new(w3.pubkey(), true),
+            solana_instruction::AccountMeta::new(as_address(FEE_WALLET), false),
+        ],
+    );
+    g.send(TransactionTarget::Base, &[&w3], vec![drain], "drain wallet");
+    assert!(g.svm.get_account(&w3.pubkey()).map_or(true, |a| a.lamports == 0));
+    assert!(g.cancel(0));
+    let delta = g.payout();
+    assert!(delta.iter().all(|d| (d - 1_000_000).abs() < 20_000), "everyone refunded: {delta:?}");
 }

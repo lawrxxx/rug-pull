@@ -1557,11 +1557,16 @@
     },
     {
       "code": 6016,
+      "name": "StakeTooSmall",
+      "msg": "Stake must be 0 (free) or at least 0.001 SOL"
+    },
+    {
+      "code": 6017,
       "name": "BadValidator",
       "msg": "Games may only be delegated to the MagicBlock TEE validator"
     },
     {
-      "code": 6017,
+      "code": 6018,
       "name": "PermissionMissing",
       "msg": "Every seat needs its private permission before roles are dealt"
     }

@@ -47,6 +47,11 @@ pub const VAULT_SEED: &[u8] = b"vault";
 pub const MAX_PLAYERS: usize = 8;
 pub const MIN_PLAYERS: u8 = 5;
 pub const NONE: u8 = 255;
+/// Smallest real-money stake (0.001 SOL). Every payout/refund transfer is then
+/// at least 0.95 * MIN_STAKE, above the rent-exempt minimum of an empty wallet,
+/// so a player who drains their wallet after joining cannot make the payout
+/// transaction fail and lock everyone's funds.
+pub const MIN_STAKE: u64 = 1_000_000;
 /// 5% protocol fee, in basis points.
 pub const FEE_BPS: u64 = 500;
 /// Lamports moved to each player's burner (session) key at join, so it can pay
@@ -120,6 +125,7 @@ pub mod rug_pull {
         let lobby = &mut ctx.accounts.lobby;
 
         if lobby.host == Pubkey::default() {
+            require!(stake == 0 || stake >= MIN_STAKE, RugError::StakeTooSmall);
             lobby.created_at = now;
             lobby.updated_at = now;
             lobby.lobby_id = lobby_id;
@@ -1097,6 +1103,8 @@ pub enum RugError {
     StakeMismatch,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("Stake must be 0 (free) or at least 0.001 SOL")]
+    StakeTooSmall,
     #[msg("Games may only be delegated to the MagicBlock TEE validator")]
     BadValidator,
     #[msg("Every seat needs its private permission before roles are dealt")]
