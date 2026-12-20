@@ -8,6 +8,10 @@ rug_pull = "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
 [programs.devnet]
 rug_pull = "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
 
+[programs.mainnet]
+# replace with the mainnet program id after `anchor keys sync` / first deploy
+rug_pull = "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+
 [provider]
 cluster = "devnet"
 wallet = "~/.config/solana/id.json"

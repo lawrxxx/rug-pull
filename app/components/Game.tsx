@@ -10,7 +10,7 @@ import { ACCESSORIES, Degen, PALETTE, Silhouette } from "@/components/Degen";
 import { CandleTimer, CoinRain, DevRunsOff, Liquidation, Stage, Treadmill, Vault } from "@/components/Scenes";
 import { loadBurner } from "@/lib/burner";
 import { demoLobby } from "@/lib/demo";
-import { DISCUSS_SECS, ER_URL, ER_VALIDATOR, ER_WS_URL, PROGRAM_ID, RPC_URL, VOTE_SECS } from "@/lib/config";
+import { DISCUSS_SECS, ER_URL, EXPLORER_CLUSTER, IS_MAINNET, ER_VALIDATOR, ER_WS_URL, PROGRAM_ID, RPC_URL, VOTE_SECS } from "@/lib/config";
 import {
   activePlayers, hasPanicked, hasVoted, isAlive, lamportsToSol, Lobby, lookOf, nameOf, NONE, PHASE, ROLE, RugClient, Seat, shortKey, WINNER,
 } from "@/lib/rugpull";
@@ -172,7 +172,7 @@ export default function Game({ id }: { id: string }) {
         const r = await fetch("/api/faucet", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: client.burner.publicKey.toBase58() }) });
         if (!r.ok) {
           setNeedsFunding(true);
-          throw new Error("free play needs a pinch of devnet SOL for rent (see below)");
+          throw new Error(IS_MAINNET ? "free play needs ~0.02 SOL on your session key for rent (see below)" : "free play needs a pinch of devnet SOL for rent (see below)");
         }
         for (let i = 0; i < 20 && (await client.base.getBalance(client.burner.publicKey)) < FREE_RENT; i++) await new Promise((r) => setTimeout(r, 1000));
       }
@@ -343,11 +343,11 @@ function FundHelp({ burner }: { burner: PublicKey }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="card !bg-panel2 text-sm">
-      <p>The free-play faucet isn&apos;t switched on yet. Send ~0.02 devnet SOL to your session key, then tap again:</p>
+      <p>{IS_MAINNET ? "Send ~0.02 SOL to your session key for rent, then tap again:" : "The free-play faucet isn\u2019t switched on yet. Send ~0.02 devnet SOL to your session key, then tap again:"}</p>
       <button className="mt-2 w-full break-all rounded-xl border-4 border-line bg-navy p-2 text-left text-xs" onClick={() => { navigator.clipboard.writeText(burner.toBase58()); setCopied(true); }}>
         {burner.toBase58()} {copied ? "✓ copied" : "(tap to copy)"}
       </button>
-      <a className="mt-2 block text-center text-gold underline" href="https://faucet.solana.com" target="_blank" rel="noreferrer">open faucet.solana.com</a>
+      {!IS_MAINNET && <a className="mt-2 block text-center text-gold underline" href="https://faucet.solana.com" target="_blank" rel="noreferrer">open faucet.solana.com</a>}
     </div>
   );
 }
@@ -645,7 +645,7 @@ function Result({ lobby, myIndex, id, label, onRematch }: any) {
 
       <div className="grid grid-cols-2 gap-4">
         <a className="btn3d ghost !text-lg" target="_blank" rel="noreferrer" href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`}>share on X</a>
-        <a className="btn3d ghost !text-lg" target="_blank" rel="noreferrer" href={`https://explorer.solana.com/address/${PROGRAM_ID.toBase58()}?cluster=devnet`}>explorer</a>
+        <a className="btn3d ghost !text-lg" target="_blank" rel="noreferrer" href={`https://explorer.solana.com/address/${PROGRAM_ID.toBase58()}${EXPLORER_CLUSTER}`}>explorer</a>
       </div>
       <button className="btn3d w-full" onClick={onRematch}>rematch 🔁</button>
     </section>
