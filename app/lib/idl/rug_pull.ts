@@ -473,6 +473,13 @@ export type RugPull = {
           "writable": true
         },
         {
+          "name": "lobby",
+          "docs": [
+            "the game's lobby PDA (same as `pda` when delegating the lobby);",
+            "key, owner and discriminator are checked in the handler"
+          ]
+        },
+        {
           "name": "payer",
           "signer": true
         },
@@ -1553,6 +1560,16 @@ export type RugPull = {
       "code": 6015,
       "name": "overflow",
       "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6016,
+      "name": "badValidator",
+      "msg": "Games may only be delegated to the MagicBlock TEE validator"
+    },
+    {
+      "code": 6017,
+      "name": "permissionMissing",
+      "msg": "Every seat needs its private permission before roles are dealt"
     }
   ],
   "types": [

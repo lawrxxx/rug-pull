@@ -22,7 +22,7 @@ use ephemeral_rollups_sdk::access_control::structs::{
 };
 use ephemeral_rollups_sdk::anchor::{commit, delegate, ephemeral, vrf, vrf_callback};
 use ephemeral_rollups_sdk::consts::{EPHEMERAL_VAULT_ID, MAGIC_PROGRAM_ID, PERMISSION_PROGRAM_ID};
-use ephemeral_rollups_sdk::cpi::DelegateConfig;
+use ephemeral_rollups_sdk::cpi::{DelegateConfig, DELEGATION_PROGRAM_ID};
 use ephemeral_rollups_sdk::ephem::MagicIntentBundleBuilder;
 use ephemeral_rollups_sdk::vrf::instructions::{
     create_request_scoped_randomness_ix, RequestRandomnessParams,
@@ -30,6 +30,15 @@ use ephemeral_rollups_sdk::vrf::instructions::{
 use ephemeral_rollups_sdk::vrf::types::SerializableAccountMeta;
 
 declare_id!("9bnJSjBsJ2166UCNPodqApS2fz4hoYZ6JJQkZBb6KrqZ");
+
+/// The only ER validator games may be delegated to: MagicBlock's TEE
+/// (Intel TDX) validator behind devnet-tee / mainnet-tee.magicblock.app.
+/// Any other validator is a public ER where every seat would be readable.
+#[cfg(not(feature = "localnet"))]
+pub const TEE_VALIDATOR: Pubkey = pubkey!("MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo");
+/// Local tests only (MagicSVM / local QFS validator identity).
+#[cfg(feature = "localnet")]
+pub const TEE_VALIDATOR: Pubkey = pubkey!("mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev");
 
 pub const LOBBY_SEED: &[u8] = b"lobby";
 pub const SEAT_SEED: &[u8] = b"seat";
@@ -217,11 +226,35 @@ pub mod rug_pull {
         Ok(())
     }
 
-    /// Delegate the lobby or a seat to the (private) ER validator.
+    /// Delegate the lobby or a seat to the private (TEE) ER validator.
+    /// Only for a started game, only by one of its players, only to the TEE.
     pub fn delegate_pda(ctx: Context<DelegatePda>, account_type: AccountType) -> Result<()> {
+        let validator = ctx.accounts.validator.as_ref().map(|v| v.key());
+        require!(validator == Some(TEE_VALIDATOR), RugError::BadValidator);
+        let (lobby_id, seat_player) = match &account_type {
+            AccountType::Lobby { lobby_id } => (*lobby_id, None),
+            AccountType::Seat { lobby_id, player } => (*lobby_id, Some(*player)),
+        };
+        let lobby_info = &ctx.accounts.lobby;
+        let (lobby_key, _) = Pubkey::find_program_address(&[LOBBY_SEED, &lobby_id.to_le_bytes()], &crate::ID);
+        require_keys_eq!(lobby_info.key(), lobby_key, RugError::BadSeeds);
+        // the lobby may already be delegated (its data stays readable on base)
+        require!(
+            *lobby_info.owner == crate::ID || *lobby_info.owner == DELEGATION_PROGRAM_ID,
+            RugError::BadSeeds
+        );
+        let lobby = {
+            let data = lobby_info.try_borrow_data()?;
+            Lobby::try_deserialize(&mut &data[..])?
+        };
+        require!(lobby.phase == phase::STARTING, RugError::WrongPhase);
+        let players = &lobby.players[..lobby.n as usize];
+        require!(players.contains(&ctx.accounts.payer.key()), RugError::NotAPlayer);
+        if let Some(p) = seat_player {
+            require!(players.contains(&p), RugError::NotAPlayer);
+        }
         let seeds = account_type.seeds();
         let refs: Vec<&[u8]> = seeds.iter().map(|s| s.as_slice()).collect();
-        let validator = ctx.accounts.validator.as_ref().map(|v| v.key());
         ctx.accounts.delegate_pda(
             &ctx.accounts.payer,
             &refs,
@@ -336,17 +369,30 @@ pub mod rug_pull {
     }
 
     /// Kick off the game on the ER: request VRF for role assignment.
-    /// Remaining accounts: every seat, in order.
+    /// Remaining accounts: every seat in order, then every seat's ephemeral
+    /// permission in the same order. Roles are only dealt once every seat is
+    /// private, so nobody can deal them into publicly readable accounts.
     pub fn begin<'info>(ctx: Context<'info, RequestVrf<'info>>, client_seed: u8) -> Result<()> {
+        let n = ctx.accounts.lobby.n as usize;
+        require!(ctx.remaining_accounts.len() == 2 * n, RugError::WrongSeatAccounts);
+        let (seats, perms) = ctx.remaining_accounts.split_at(n);
         {
             let lobby = &mut ctx.accounts.lobby;
             require!(lobby.phase == phase::STARTING, RugError::WrongPhase);
-            lobby.require_player(&ctx.accounts.payer.key(), ctx.remaining_accounts)?;
+            lobby.require_player(&ctx.accounts.payer.key(), seats)?;
+            for (seat, perm) in seats.iter().zip(perms) {
+                require_keys_eq!(perm.key(), EphemeralPermission::find_pda(&seat.key()).0, RugError::PermissionMissing);
+                require!(
+                    // ephemeral accounts hold 0 lamports; owner + data prove it exists
+                    *perm.owner == PERMISSION_PROGRAM_ID && !perm.data_is_empty(),
+                    RugError::PermissionMissing
+                );
+            }
             lobby.phase = phase::ASSIGNING;
             lobby.updated_at = Clock::get()?.unix_timestamp;
         }
         let disc = instruction::AssignRoles::DISCRIMINATOR.to_vec();
-        request_vrf(&ctx, disc, client_seed)
+        request_vrf_parts(ctx.accounts, seats, disc, client_seed)
     }
 
     /// Cast (or change) a sealed vote. Signer may be the player wallet or its
@@ -796,6 +842,9 @@ pub struct DelegatePda<'info> {
     /// CHECK: the lobby or seat PDA to delegate (seeds from `account_type`)
     #[account(mut, del)]
     pub pda: UncheckedAccount<'info>,
+    /// CHECK: the game's lobby PDA (same as `pda` when delegating the lobby);
+    /// key, owner and discriminator are checked in the handler
+    pub lobby: UncheckedAccount<'info>,
     pub payer: Signer<'info>,
     /// CHECK: the ER validator to delegate to
     pub validator: Option<UncheckedAccount<'info>>,
@@ -1048,4 +1097,8 @@ pub enum RugError {
     StakeMismatch,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("Games may only be delegated to the MagicBlock TEE validator")]
+    BadValidator,
+    #[msg("Every seat needs its private permission before roles are dealt")]
+    PermissionMissing,
 }

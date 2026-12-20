@@ -219,6 +219,10 @@ impl Game {
     }
 
     fn delegate_ix(&self, pda_addr: Pubkey, payer: Pubkey, account_type: AccountType) -> Instruction {
+        self.delegate_ix_to(pda_addr, payer, account_type, self.validator)
+    }
+
+    fn delegate_ix_to(&self, pda_addr: Pubkey, payer: Pubkey, account_type: AccountType, validator: Pubkey) -> Instruction {
         ix(
             instruction::DelegatePda { account_type },
             accounts::DelegatePda {
@@ -226,8 +230,9 @@ impl Game {
                 delegation_record_pda: delegation_record_pda_from_delegated_account(&pda_addr),
                 delegation_metadata_pda: delegation_metadata_pda_from_delegated_account(&pda_addr),
                 pda: pda_addr,
+                lobby: self.lobby(),
                 payer,
-                validator: Some(self.validator),
+                validator: Some(validator),
                 owner_program: pid(),
                 delegation_program: DelegationProgram::id(),
                 system_program: system_program::ID,
@@ -261,6 +266,31 @@ impl Game {
         }
     }
 
+    fn perm_metas(&self) -> Vec<AccountMeta> {
+        (0..self.bots.len()).map(|i| AccountMeta::new_readonly(EphemeralPermission::find_pda(&self.seat(i)).0, false)).collect()
+    }
+
+    fn begin_ix(&self, by: usize, with_perms: bool) -> Instruction {
+        let mut metas = [self.vrf_accounts(self.bots[by].burner_key()).to_account_metas(None), self.seat_metas()].concat();
+        if with_perms {
+            metas.extend(self.perm_metas());
+        }
+        client_ix(as_address(pid()), instruction::Begin { client_seed: 7 }, RawMetas(metas))
+    }
+
+    /// Host starts and delegates lobby + every seat (no permissions yet).
+    fn start_and_delegate(&mut self) {
+        let host = self.bots[0].wallet.insecure_clone();
+        let hk = self.bots[0].key();
+        let start = ix(instruction::Start {}, accounts::Start { lobby: self.lobby(), host: hk });
+        let dl = self.delegate_ix(self.lobby(), hk, AccountType::Lobby { lobby_id: self.id });
+        self.send(TransactionTarget::Base, &[&host], vec![start, dl], "start + delegate lobby");
+        for i in 0..self.bots.len() {
+            let ds = self.delegate_ix(self.seat(i), hk, AccountType::Seat { lobby_id: self.id, player: self.bots[i].key() });
+            self.send(TransactionTarget::Base, &[&host], vec![ds], "delegate seat");
+        }
+    }
+
     /// Host starts, everything is delegated, permissions are set, VRF assigns roles.
     fn start(&mut self) {
         let host = self.bots[0].wallet.insecure_clone();
@@ -279,8 +309,7 @@ impl Game {
         self.send(TransactionTarget::Ephemeral, &[&host], perms, "init permissions");
 
         let burner = self.bots[0].burner.insecure_clone();
-        let metas = [self.vrf_accounts(self.bots[0].burner_key()).to_account_metas(None), self.seat_metas()].concat();
-        let begin = client_ix(as_address(pid()), instruction::Begin { client_seed: 7 }, RawMetas(metas));
+        let begin = self.begin_ix(0, true);
         self.send(TransactionTarget::Ephemeral, &[&burner], vec![begin], "begin (VRF request)");
         self.fulfill();
         assert_eq!(self.read_lobby(TransactionTarget::Ephemeral).phase, phase::VOTING);
@@ -533,4 +562,200 @@ fn close_game_returns_rent_after_grace() {
     assert!(g.svm.get_account(&as_address(g.lobby())).map_or(true, |a| a.lamports == 0), "lobby closed");
     assert!(g.svm.get_account(&as_address(g.seat(3))).map_or(true, |a| a.lamports == 0), "seat closed");
     assert!(g.svm.get_account(&g.bots[0].wallet.pubkey()).unwrap().lamports > host_before, "host got rent back");
+}
+
+
+// ───────────────────────── adversarial: delegation & privacy ─────────────────────────
+
+#[test]
+fn outsider_cannot_delegate_an_open_lobby() {
+    let mut g = Game::new(9001, 5, STAKE);
+    let x = g.add_bot();
+    let w = g.bots[x].wallet.insecure_clone();
+    let d = g.delegate_ix(g.lobby(), g.bots[x].key(), AccountType::Lobby { lobby_id: g.id });
+    assert!(!g.try_send(TransactionTarget::Base, &[&w], vec![d]), "griefer froze an open lobby");
+    let h = g.bots[0].wallet.insecure_clone();
+    let d = g.delegate_ix(g.lobby(), g.bots[0].key(), AccountType::Lobby { lobby_id: g.id });
+    assert!(!g.try_send(TransactionTarget::Base, &[&h], vec![d]), "even the host cannot delegate before start");
+    g.join(x, STAKE); // lobby still open
+    assert_eq!(g.read_lobby(TransactionTarget::Base).n, 6);
+}
+
+#[test]
+fn outsider_cannot_delegate_a_started_game() {
+    let mut g = Game::new(9003, 5, STAKE);
+    let host = g.bots[0].wallet.insecure_clone();
+    let start = ix(instruction::Start {}, accounts::Start { lobby: g.lobby(), host: g.bots[0].key() });
+    g.send(TransactionTarget::Base, &[&host], vec![start], "start");
+    let x = g.add_bot();
+    let w = g.bots[x].wallet.insecure_clone();
+    let d = g.delegate_ix(g.seat(2), g.bots[x].key(), AccountType::Seat { lobby_id: g.id, player: g.bots[2].key() });
+    assert!(!g.try_send(TransactionTarget::Base, &[&w], vec![d]), "non-player delegated someone's seat");
+}
+
+#[test]
+fn game_cannot_be_delegated_to_a_public_validator() {
+    let mut g = Game::new(9004, 5, STAKE);
+    let host = g.bots[0].wallet.insecure_clone();
+    let hk = g.bots[0].key();
+    let start = ix(instruction::Start {}, accounts::Start { lobby: g.lobby(), host: hk });
+    g.send(TransactionTarget::Base, &[&host], vec![start], "start");
+    let public_us = pubkey!("MUS3hc9TCw4cGC12vHNoYcCGzJG1txjgQLZWVoeNHNd");
+    for (addr, t) in [
+        (g.lobby(), AccountType::Lobby { lobby_id: g.id }),
+        (g.seat(1), AccountType::Seat { lobby_id: g.id, player: g.bots[1].key() }),
+    ] {
+        let d = g.delegate_ix_to(addr, hk, t, public_us);
+        assert!(!g.try_send(TransactionTarget::Base, &[&host], vec![d]), "delegated to a non-TEE validator");
+    }
+}
+
+#[test]
+fn roles_are_never_dealt_into_public_seats() {
+    let mut g = Game::new(9002, 5, STAKE);
+    g.start_and_delegate();
+    let b = g.bots[1].burner.insecure_clone();
+    let no_perms = g.begin_ix(1, false);
+    assert!(!g.try_send(TransactionTarget::Ephemeral, &[&b], vec![no_perms]), "begin without permission accounts");
+    // pass the permission PDAs before they exist: still rejected
+    let early = g.begin_ix(1, true);
+    assert!(!g.try_send(TransactionTarget::Ephemeral, &[&b], vec![early]), "begin before permissions were created");
+    assert_eq!(g.read_lobby(TransactionTarget::Ephemeral).phase, phase::STARTING);
+    assert!((0..5).all(|i| g.read_seat(i, None).map_or(true, |s| s.role == role::UNKNOWN)), "no role was dealt");
+}
+
+/// Every private read, with the reason it must pass or fail.
+#[test]
+fn privacy_matrix() {
+    let mut g = Game::new(9010, 5, STAKE);
+    g.start();
+    let keys: Vec<Pubkey> = g.bots.iter().map(|b| b.key()).collect();
+    let burners: Vec<Pubkey> = g.bots.iter().map(|b| b.burner_key()).collect();
+    println!("privacy: who can read which seat on the ER");
+    for i in 0..5 {
+        assert!(g.read_seat(i, Some(keys[i])).is_some(), "player {i} must read own seat");
+        assert!(g.read_seat(i, Some(burners[i])).is_some(), "player {i}'s session key must read own seat");
+        assert!(g.read_seat(i, None).is_none(), "anonymous read of seat {i}");
+        for j in 0..5 {
+            if i != j {
+                assert!(g.read_seat(i, Some(keys[j])).is_none(), "player {j} read seat {i}");
+                assert!(g.read_seat(i, Some(burners[j])).is_none(), "player {j}'s session key read seat {i}");
+            }
+        }
+        println!("  seat {i}: owner+session key READ ok | 4 other players DENIED | anonymous DENIED");
+    }
+    // the lobby (public state) never contains an unrevealed role
+    let l = g.read_lobby(TransactionTarget::Ephemeral);
+    assert!(l.roles.iter().all(|&r| r == role::UNKNOWN), "public lobby leaks roles: {:?}", l.roles);
+
+    // sealed votes: cast 3 of 5, nobody else can see them, the lobby shows only who voted
+    g.advance_secs(l.discuss_secs as i64 + 1);
+    for v in 0..3 {
+        g.vote(v, ((v + 1) % 5) as u8);
+    }
+    let l = g.read_lobby(TransactionTarget::Ephemeral);
+    assert_eq!(l.voted, 0b111, "lobby tracks who voted");
+    assert!(l.last_votes.iter().all(|&t| t == 255), "no vote target is public before the reveal");
+    assert_eq!(g.read_seat(0, Some(keys[0])).unwrap().vote, 1, "voter sees own vote");
+    assert!(g.read_seat(0, Some(keys[1])).is_none(), "the target cannot see who voted for them");
+    println!("  sealed votes: 3 cast, targets hidden in public state, voter-only read");
+
+    // reveal: remaining votes flip all at once
+    g.vote(3, 4);
+    g.vote(4, 3);
+    g.fulfill();
+    let l = g.read_lobby(TransactionTarget::Ephemeral);
+    assert!(l.last_votes[..5].iter().all(|&t| t != 255), "all votes revealed together: {:?}", l.last_votes);
+    let out = l.last_eliminated as usize;
+    assert_ne!(l.roles[out], role::UNKNOWN, "eliminated player's role is revealed");
+    println!("  reveal: votes {:?} public at once, seat {out} out as role {}", &l.last_votes[..5], l.roles[out]);
+}
+
+#[test]
+fn hints_reach_only_their_recipient() {
+    let mut g = Game::new(9011, 5, STAKE);
+    g.start();
+    let keys: Vec<Pubkey> = g.bots.iter().map(|b| b.key()).collect();
+    let dev = g.dev();
+    let mut holder_hints = 0;
+    for i in 0..5 {
+        let s = g.read_seat(i, Some(keys[i])).unwrap();
+        if s.hint == 255 {
+            continue;
+        }
+        assert_ne!(s.hint as usize, i, "hint never names yourself");
+        if i != dev {
+            holder_hints += 1;
+            assert_ne!(s.hint as usize, dev, "a holder's hint is always true");
+        }
+        for j in (0..5).filter(|&j| j != i) {
+            assert!(g.read_seat(i, Some(keys[j])).is_none(), "player {j} read player {i}'s hint");
+        }
+    }
+    assert_eq!(holder_hints, 1, "exactly one holder gets a true hint per round");
+}
+
+#[test]
+fn eliminated_player_cannot_vote_and_votes_need_open_window() {
+    let mut g = Game::new(9012, 5, STAKE);
+    g.start();
+    // before the discussion ends
+    let b = g.bots[0].burner.insecure_clone();
+    let bk = g.bots[0].burner_key();
+    let mk = |g: &Game, voter: usize, signer: Pubkey, target: u8| {
+        let metas = [
+            accounts::Vote { vrf: g.vrf_accounts(signer), signer, seat: g.seat(voter) }.to_account_metas(None),
+            g.seat_metas(),
+        ]
+        .concat();
+        client_ix(as_address(pid()), instruction::Vote { target }, RawMetas(metas))
+    };
+    let early = mk(&g, 0, bk, 1);
+    assert!(!g.try_send(TransactionTarget::Ephemeral, &[&b], vec![early]), "voted during discussion");
+    let l = g.read_lobby(TransactionTarget::Ephemeral);
+    g.advance_secs(l.discuss_secs as i64 + 1);
+    // someone else's session key cannot cast my vote
+    let b1 = g.bots[1].burner.insecure_clone();
+    let forged = mk(&g, 0, g.bots[1].burner_key(), 2);
+    assert!(!g.try_send(TransactionTarget::Ephemeral, &[&b1], vec![forged]), "voted with someone else's seat");
+    let selfv = mk(&g, 0, bk, 0);
+    assert!(!g.try_send(TransactionTarget::Ephemeral, &[&b], vec![selfv]), "voted for self");
+    let out = g.round(|v| if v == 0 { 1 } else { 0 }) as usize;
+    assert_eq!(out, 0);
+    let l = g.read_lobby(TransactionTarget::Ephemeral);
+    g.advance_secs(l.discuss_secs as i64 + 1);
+    let ghost = mk(&g, 0, bk, 1);
+    assert!(!g.try_send(TransactionTarget::Ephemeral, &[&b], vec![ghost]), "eliminated player voted");
+}
+
+#[test]
+fn payout_cannot_run_twice_or_before_settlement() {
+    let mut g = Game::new(9013, 5, STAKE);
+    g.start();
+    let dev = g.dev();
+    let w = g.bots[1].wallet.insecure_clone();
+    let players: Vec<AccountMeta> = g.bots.iter().map(|b| AccountMeta::new(b.key(), false)).collect();
+    let p = |g: &Game, players: Vec<AccountMeta>| client_ix(
+        as_address(pid()),
+        instruction::Payout {},
+        RawMetas([accounts::Payout { lobby: g.lobby(), vault: g.vault(), fee_wallet: FEE_WALLET, payer: g.bots[1].key(), system_program: system_program::ID }.to_account_metas(None), players].concat()),
+    );
+    // lobby is delegated: payout on base must fail
+    let early = p(&g, players.clone());
+    assert!(!g.try_send(TransactionTarget::Base, &[&w], vec![early]), "payout while game is live");
+    let _ = g.round(move |v| if v == dev { ((dev + 1) % 5) as u8 } else { dev as u8 });
+    let _ = g.settle_and_pay();
+    let l = g.read_lobby(TransactionTarget::Base);
+    assert!(l.roles[..5].iter().all(|&r| r != role::UNKNOWN), "all roles public after settlement: {:?}", l.roles);
+    let again = p(&g, players.clone());
+    assert!(!g.try_send(TransactionTarget::Base, &[&w], vec![again]), "paid twice");
+    // a refund cannot be redirected: wrong player accounts
+    let mut g2 = Game::new(9014, 5, STAKE);
+    assert!(g2.cancel(0));
+    let x = g2.add_bot();
+    let mut wrong: Vec<AccountMeta> = g2.bots[..5].iter().map(|b| AccountMeta::new(b.key(), false)).collect();
+    wrong[4] = AccountMeta::new(g2.bots[x].key(), false);
+    let w2 = g2.bots[1].wallet.insecure_clone();
+    let stolen = p(&g2, wrong);
+    assert!(!g2.try_send(TransactionTarget::Base, &[&w2], vec![stolen]), "refund paid to a non-player");
 }

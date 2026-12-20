@@ -19,6 +19,8 @@ anchor-debug = []
 custom-heap = []
 custom-panic = []
 mainnet = []
+# local tests: allow the MagicSVM / local validator identity as the TEE
+localnet = []
 
 [dependencies]
 anchor-lang = { version = "1.0.2", features = ["init-if-needed"] }

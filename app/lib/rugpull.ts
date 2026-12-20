@@ -273,23 +273,24 @@ export class RugClient {
       .start()
       .accountsPartial({ lobby: this.lobbyPda(l.lobbyId), host })
       .instruction();
-    const dl = await this.delegateIx(host, this.lobbyPda(l.lobbyId), { lobby: { lobbyId: l.lobbyId } });
+    const dl = await this.delegateIx(host, l.lobbyId, this.lobbyPda(l.lobbyId), { lobby: { lobbyId: l.lobbyId } });
     const txs = [await this.tx(this.base, host, [start, dl])];
     const seats = activePlayers(l);
     for (let i = 0; i < seats.length; i += 2) {
       const ixs = [];
       for (const p of seats.slice(i, i + 2)) {
-        ixs.push(await this.delegateIx(host, this.seatPda(l.lobbyId, p), { seat: { lobbyId: l.lobbyId, player: p } }));
+        ixs.push(await this.delegateIx(host, l.lobbyId, this.seatPda(l.lobbyId, p), { seat: { lobbyId: l.lobbyId, player: p } }));
       }
       txs.push(await this.tx(this.base, host, ixs));
     }
     return txs;
   }
 
-  private delegateIx(payer: PublicKey, pda: PublicKey, accountType: any) {
+  /** The program only accepts its lobby's players as payer and the TEE validator. */
+  private delegateIx(payer: PublicKey, lobbyId: BN, pda: PublicKey, accountType: any) {
     return this.program.methods
       .delegatePda(accountType)
-      .accountsPartial({ payer, pda, validator: this.cfg.erValidator })
+      .accountsPartial({ payer, pda, lobby: this.lobbyPda(lobbyId), validator: this.cfg.erValidator })
       .instruction();
   }
 
@@ -410,7 +411,15 @@ export class RugClient {
     const ix = await this.program.methods
       .begin(Math.floor(Math.random() * 256))
       .accountsPartial(this.vrfAccounts(l))
-      .remainingAccounts(this.seatMetas(l))
+      // seats, then each seat's permission: roles are only dealt into private seats
+      .remainingAccounts([
+        ...this.seatMetas(l),
+        ...activePlayers(l).map((p) => ({
+          pubkey: permissionPdaFromAccount(this.seatPda(l.lobbyId, p)),
+          isSigner: false,
+          isWritable: false,
+        })),
+      ])
       .instruction();
     return this.sendBurner(await this.erConn(), [ix]);
   }
