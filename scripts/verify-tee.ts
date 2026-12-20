@@ -5,7 +5,7 @@
  * hardware (Intel cert chain via Phala's PCCS). It does not pin which code runs
  * inside: MagicBlock does not publish reference measurements.
  */
-import { verifyTeeRpcIntegrity } from "@magicblock-labs/ephemeral-rollups-sdk";
+import { verifyTeeRpcIntegrity } from "../app/lib/verify-tee";
 
 const url = (process.argv[2] ?? process.env.NEXT_PUBLIC_ER_URL ?? "https://devnet-tee.magicblock.app").replace(/\/+$/, "");
 verifyTeeRpcIntegrity(url).then(
