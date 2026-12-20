@@ -35,7 +35,11 @@ export const PHASE = {
   PAID: 7,
 } as const;
 export const ROLE = { UNKNOWN: 0, HOLDER: 1, DEV: 2 } as const;
-export const WINNER = { NONE: 0, HOLDERS: 1, DEV: 2 } as const;
+export const WINNER = { NONE: 0, HOLDERS: 1, DEV: 2, REFUND: 3 } as const;
+// mirror the program's timeouts (seconds)
+export const LOBBY_TIMEOUT_SECS = 30 * 60;
+export const STUCK_SECS = 10 * 60;
+export const CLOSE_GRACE_SECS = 10 * 60;
 export const NONE = 255;
 
 export const VRF_PROGRAM_ID = new PublicKey("Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz");
@@ -67,6 +71,8 @@ export interface Lobby {
   looks: number[];
   names: number[][];
   panic: number;
+  createdAt: BN;
+  updatedAt: BN;
 }
 
 export interface Seat {
@@ -267,23 +273,24 @@ export class RugClient {
       .start()
       .accountsPartial({ lobby: this.lobbyPda(l.lobbyId), host })
       .instruction();
-    const dl = await this.delegateIx(host, this.lobbyPda(l.lobbyId), { lobby: { lobbyId: l.lobbyId } });
+    const dl = await this.delegateIx(host, l.lobbyId, this.lobbyPda(l.lobbyId), { lobby: { lobbyId: l.lobbyId } });
     const txs = [await this.tx(this.base, host, [start, dl])];
     const seats = activePlayers(l);
     for (let i = 0; i < seats.length; i += 2) {
       const ixs = [];
       for (const p of seats.slice(i, i + 2)) {
-        ixs.push(await this.delegateIx(host, this.seatPda(l.lobbyId, p), { seat: { lobbyId: l.lobbyId, player: p } }));
+        ixs.push(await this.delegateIx(host, l.lobbyId, this.seatPda(l.lobbyId, p), { seat: { lobbyId: l.lobbyId, player: p } }));
       }
       txs.push(await this.tx(this.base, host, ixs));
     }
     return txs;
   }
 
-  private delegateIx(payer: PublicKey, pda: PublicKey, accountType: any) {
+  /** The program only accepts its lobby's players as payer and the TEE validator. */
+  private delegateIx(payer: PublicKey, lobbyId: BN, pda: PublicKey, accountType: any) {
     return this.program.methods
       .delegatePda(accountType)
-      .accountsPartial({ payer, pda, validator: this.cfg.erValidator })
+      .accountsPartial({ payer, pda, lobby: this.lobbyPda(lobbyId), validator: this.cfg.erValidator })
       .instruction();
   }
 
@@ -312,7 +319,39 @@ export class RugClient {
     return this.sendBurner(this.base, [ix]);
   }
 
+  /** Host any time while open, anyone after LOBBY_TIMEOUT_SECS. Then `payout` refunds. */
+  async cancel(l: Lobby) {
+    const ix = await this.program.methods
+      .cancel()
+      .accountsPartial({ lobby: this.lobbyPda(l.lobbyId), hostSeat: this.seatPda(l.lobbyId, l.host), signer: this.burner.publicKey })
+      .instruction();
+    return this.sendBurner(this.base, [ix]);
+  }
+
+  /** Reclaim lobby + seat rent after a paid game (lobby → host, seats → players). */
+  async closeGame(l: Lobby) {
+    const metas = activePlayers(l).flatMap((p) => [
+      { pubkey: this.seatPda(l.lobbyId, p), isSigner: false, isWritable: true },
+      { pubkey: p, isSigner: false, isWritable: true },
+    ]);
+    const ix = await this.program.methods
+      .closeGame()
+      .accountsPartial({ lobby: this.lobbyPda(l.lobbyId), host: l.host, signer: this.burner.publicKey })
+      .remainingAccounts(metas)
+      .instruction();
+    return this.sendBurner(this.base, [ix]);
+  }
+
   // ───────── ephemeral rollup (burner) ─────────
+  /** End a stalled game on the ER with a refund (anyone, after STUCK_SECS). */
+  async abort(l: Lobby) {
+    const ix = await this.program.methods
+      .abort()
+      .accountsPartial({ lobby: this.lobbyPda(l.lobbyId), signer: this.burner.publicKey })
+      .instruction();
+    return this.sendBurner(await this.erConn(), [ix]);
+  }
+
   /** Wait until every delegated account is visible on the ER. */
   async waitDelegated(l: Lobby, timeoutMs = 60_000) {
     const er = await this.erConn();
@@ -372,7 +411,15 @@ export class RugClient {
     const ix = await this.program.methods
       .begin(Math.floor(Math.random() * 256))
       .accountsPartial(this.vrfAccounts(l))
-      .remainingAccounts(this.seatMetas(l))
+      // seats, then each seat's permission: roles are only dealt into private seats
+      .remainingAccounts([
+        ...this.seatMetas(l),
+        ...activePlayers(l).map((p) => ({
+          pubkey: permissionPdaFromAccount(this.seatPda(l.lobbyId, p)),
+          isSigner: false,
+          isWritable: false,
+        })),
+      ])
       .instruction();
     return this.sendBurner(await this.erConn(), [ix]);
   }
@@ -453,4 +500,21 @@ export const shortKey = (k: PublicKey | string) => {
   const s = typeof k === "string" ? k : k.toBase58();
   return `${s.slice(0, 4)}…${s.slice(-4)}`;
 };
+/** Seconds until `abort`/`cancel` may be called on a stalled game, or null if not applicable. */
+export function stuckIn(l: Lobby, now: number): number | null {
+  const t = (b: BN | undefined) => (b ? b.toNumber() : 0);
+  switch (l.phase) {
+    case PHASE.LOBBY:
+    case PHASE.STARTING:
+      return t(l.updatedAt) + LOBBY_TIMEOUT_SECS - now;
+    case PHASE.ASSIGNING:
+    case PHASE.RESOLVING:
+      return t(l.updatedAt) + STUCK_SECS - now;
+    case PHASE.VOTING:
+      return t(l.voteClose) + STUCK_SECS - now;
+    default:
+      return null;
+  }
+}
+
 export const lamportsToSol = (l: BN | number) => Number(l.toString()) / 1e9;

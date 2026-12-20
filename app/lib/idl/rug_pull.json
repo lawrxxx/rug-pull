@@ -1,5 +1,5 @@
 {
-  "address": "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8",
+  "address": "CEuTbCFuYJM8fzguhaEH4G3mh8oT6ppKxX4E4cka4fdw",
   "metadata": {
     "name": "rug_pull",
     "version": "0.1.0",
@@ -7,6 +7,54 @@
     "description": "Rug Pull: social deduction on MagicBlock ephemeral rollups"
   },
   "instructions": [
+    {
+      "name": "abort",
+      "docs": [
+        "ER: end a stalled game with a refund. Anyone may call it once the game",
+        "has made no progress for STUCK_SECS (VRF never answered, or nobody",
+        "resolved the vote). Follow with `settle` and `payout`."
+      ],
+      "discriminator": [
+        73,
+        205,
+        102,
+        177,
+        241,
+        200,
+        145,
+        80
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "Lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
     {
       "name": "assign_roles",
       "docs": [
@@ -138,6 +186,136 @@
       ]
     },
     {
+      "name": "cancel",
+      "docs": [
+        "Base layer: call off a game that never got going. The host may cancel",
+        "an open lobby at any time; anyone may after LOBBY_TIMEOUT_SECS, also",
+        "when it was started but never delegated. Follow with `payout`, which",
+        "refunds every stake."
+      ],
+      "discriminator": [
+        232,
+        219,
+        223,
+        41,
+        219,
+        236,
+        220,
+        190
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "Lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "host_seat",
+          "docs": [
+            "The host's seat, so the host's burner key may cancel too."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "Lobby"
+              },
+              {
+                "kind": "account",
+                "path": "lobby.host",
+                "account": "Lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "close_game",
+      "docs": [
+        "Base layer: reclaim rent once a game is paid and the grace period is",
+        "over. Lobby rent goes to the host, each seat's to its player.",
+        "Remaining accounts: (seat, player wallet) pairs, in seat order."
+      ],
+      "discriminator": [
+        237,
+        236,
+        157,
+        201,
+        253,
+        20,
+        248,
+        67
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "Lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "host",
+          "writable": true
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "delegate_pda",
       "docs": [
         "Delegate the lobby or a seat to the (private) ER validator."
@@ -178,37 +356,37 @@
               "kind": "const",
               "value": [
                 167,
-                67,
-                199,
-                9,
-                121,
-                23,
-                235,
-                174,
-                176,
-                42,
-                112,
-                218,
-                159,
-                144,
-                49,
-                79,
-                163,
-                8,
-                67,
-                197,
-                78,
+                0,
+                107,
+                241,
+                160,
+                220,
                 114,
-                52,
-                108,
-                85,
-                224,
-                115,
-                86,
-                99,
-                32,
+                147,
+                185,
+                7,
+                125,
+                247,
+                155,
+                101,
+                223,
+                37,
+                102,
+                81,
+                88,
                 253,
-                157
+                68,
+                12,
+                236,
+                180,
+                12,
+                222,
+                96,
+                208,
+                142,
+                254,
+                160,
+                94
               ]
             }
           }
@@ -289,6 +467,13 @@
           "writable": true
         },
         {
+          "name": "lobby",
+          "docs": [
+            "the game's lobby PDA (same as `pda` when delegating the lobby);",
+            "key, owner and discriminator are checked in the handler"
+          ]
+        },
+        {
           "name": "payer",
           "signer": true
         },
@@ -298,7 +483,7 @@
         },
         {
           "name": "owner_program",
-          "address": "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+          "address": "CEuTbCFuYJM8fzguhaEH4G3mh8oT6ppKxX4E4cka4fdw"
         },
         {
           "name": "delegation_program",
@@ -639,7 +824,7 @@
         {
           "name": "fee_wallet",
           "writable": true,
-          "address": "CdWUydXEY2UqZUPgVf4kfjJGPmg8DqofT15vXhD3bZRM"
+          "address": "9J8Yin3GWWxfGpUDGJPBkFGTJ6VAxPgAfw2p3MDeuiri"
         },
         {
           "name": "payer",
@@ -1359,6 +1544,31 @@
       "code": 6013,
       "name": "BadSeeds",
       "msg": "Account does not match seeds"
+    },
+    {
+      "code": 6014,
+      "name": "StakeMismatch",
+      "msg": "Stake does not match the lobby's stake"
+    },
+    {
+      "code": 6015,
+      "name": "Overflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6016,
+      "name": "StakeTooSmall",
+      "msg": "Stake must be 0 (free) or at least 0.001 SOL"
+    },
+    {
+      "code": 6017,
+      "name": "BadValidator",
+      "msg": "Games may only be delegated to the MagicBlock TEE validator"
+    },
+    {
+      "code": 6018,
+      "name": "PermissionMissing",
+      "msg": "Every seat needs its private permission before roles are dealt"
     }
   ],
   "types": [
@@ -1547,6 +1757,17 @@
               "bitmask of alive seats that hit PANIC SELL this round"
             ],
             "type": "u8"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "docs": [
+              "last phase change; drives cancel/abort/close timeouts"
+            ],
+            "type": "i64"
           }
         ]
       }

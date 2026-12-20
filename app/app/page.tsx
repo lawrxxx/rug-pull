@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Degen } from "@/components/Degen";
 import { Logo, Vault } from "@/components/Scenes";
-import { STAKE_PRESETS_SOL } from "@/lib/config";
+import { IS_MAINNET, STAKE_PRESETS_SOL } from "@/lib/config";
 
 const newId = () => String(Math.floor(Math.random() * 4_000_000_000) + 1);
 
@@ -57,7 +57,7 @@ export default function Home() {
             </button>
           ))}
         </div>
-        <p className="mt-2 text-center text-xs text-white/60">devnet SOL · 5% protocol fee</p>
+        <p className="mt-2 text-center text-xs text-white/60">{IS_MAINNET ? "SOL" : "devnet SOL"} · 5% protocol fee</p>
         <div className="mt-5 grid gap-5">
           <button className="btn3d w-full" onClick={() => router.push(`/lobby/${newId()}?new=1&stake=${stake}`)}>
             create lobby

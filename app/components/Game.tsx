@@ -8,11 +8,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ACCESSORIES, Degen, PALETTE, Silhouette } from "@/components/Degen";
 import { CandleTimer, CoinRain, DevRunsOff, Liquidation, Stage, Treadmill, Vault } from "@/components/Scenes";
+import { useTeeAttestation, type Attestation } from "@/lib/attest";
 import { loadBurner } from "@/lib/burner";
 import { demoLobby } from "@/lib/demo";
-import { DISCUSS_SECS, ER_URL, ER_VALIDATOR, ER_WS_URL, PROGRAM_ID, RPC_URL, VOTE_SECS } from "@/lib/config";
+import { DISCUSS_SECS, ER_URL, EXPLORER_CLUSTER, IS_MAINNET, ER_VALIDATOR, ER_WS_URL, PROGRAM_ID, RPC_URL, VOTE_SECS } from "@/lib/config";
 import {
-  activePlayers, hasPanicked, hasVoted, isAlive, lamportsToSol, Lobby, lookOf, nameOf, NONE, PHASE, ROLE, RugClient, Seat, shortKey, WINNER,
+  activePlayers, hasPanicked, hasVoted, isAlive, lamportsToSol, Lobby, lookOf, nameOf, NONE, PHASE, ROLE, RugClient, Seat, shortKey, stuckIn, WINNER, CLOSE_GRACE_SECS,
 } from "@/lib/rugpull";
 
 const FREE_RENT = 0.015 * LAMPORTS_PER_SOL;
@@ -33,6 +34,7 @@ export default function Game({ id }: { id: string }) {
   const [myVote, setMyVote] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const lastRound = useRef(0);
+  const attestation = useTeeAttestation(ER_URL, !search.get("demo"));
   const auto = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -121,16 +123,17 @@ export default function Game({ id }: { id: string }) {
     const leader = players.findIndex((_, i) => isAlive(lobby, i));
     const delay = myIndex === leader || (isHost && lobby.phase === PHASE.STARTING) ? 0 : 6000 + myIndex * 2500;
     const key = `${lobby.phase}-${lobby.round}`;
-    const once = (fn: () => Promise<unknown>) => {
-      if (auto.current.has(key)) return;
-      auto.current.add(key);
+    const once = (fn: () => Promise<unknown>, tag = "") => {
+      const k = key + tag;
+      if (auto.current.has(k)) return;
+      auto.current.add(k);
       setTimeout(async () => {
         try {
           const fresh = (await client.fetchLobby(lobbyId))?.lobby;
           if (!fresh || `${fresh.phase}-${fresh.round}` !== key) return;
           await fn();
         } catch {
-          auto.current.delete(key); // retry on the next poll
+          auto.current.delete(k); // retry on the next poll
         }
       }, delay);
     };
@@ -146,6 +149,11 @@ export default function Game({ id }: { id: string }) {
       once(() => client.settle(lobby));
     } else if (lobby.phase === PHASE.SETTLED) {
       once(() => client.payout(lobby));
+    }
+    // stalled game (VRF never answered, nobody resolved): end it with a refund
+    const left = stuckIn(lobby, now);
+    if (lobby.phase !== PHASE.LOBBY && left !== null && left <= 0) {
+      once(() => (lobby.phase === PHASE.STARTING ? client.abort(lobby).catch(() => client.cancel(lobby)) : client.abort(lobby)), "-abort");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, lobby, joined, myIndex, isHost, now, lobbyId]);
@@ -172,7 +180,7 @@ export default function Game({ id }: { id: string }) {
         const r = await fetch("/api/faucet", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: client.burner.publicKey.toBase58() }) });
         if (!r.ok) {
           setNeedsFunding(true);
-          throw new Error("free play needs a pinch of devnet SOL for rent (see below)");
+          throw new Error(IS_MAINNET ? "free play needs ~0.02 SOL on your session key for rent (see below)" : "free play needs a pinch of devnet SOL for rent (see below)");
         }
         for (let i = 0; i < 20 && (await client.base.getBalance(client.burner.publicKey)) < FREE_RENT; i++) await new Promise((r) => setTimeout(r, 1000));
       }
@@ -182,6 +190,18 @@ export default function Game({ id }: { id: string }) {
         const idx = activePlayers(fresh).findIndex((p) => p.equals(client.burner.publicKey));
         await client.setLook(fresh, client.burner.publicKey, (fresh.looks[idx] ?? idx) & 255, nickname);
       }
+    });
+
+  const cancelGame = () =>
+    run("cancelling…", async () => {
+      if (!client || !lobby) return;
+      await client.cancel(lobby);
+    });
+
+  const reclaim = () =>
+    run("reclaiming rent…", async () => {
+      if (!client || !lobby) return;
+      await client.closeGame(lobby);
     });
 
   const start = () =>
@@ -251,6 +271,13 @@ export default function Game({ id }: { id: string }) {
   return (
     <Shell>
       <TopBar id={id} pot={lobby.stake.isZero() ? null : pot} />
+      {demo ? (
+        <div className="mt-3 rounded-xl border-2 border-dashed border-[#ffd23f] px-3 py-2 text-center text-sm font-extrabold text-[#ffd23f]">
+          PREVIEW · simulated players · no transactions are sent
+        </div>
+      ) : (
+        <PrivacyStrip a={attestation} />
+      )}
 
       {reveal && <RevealOverlay lobby={reveal} label={label} onDone={() => setReveal(null)} />}
       {editing && joined && lobby.phase === PHASE.LOBBY && (
@@ -260,7 +287,7 @@ export default function Game({ id }: { id: string }) {
       {lobby.phase === PHASE.LOBBY && (
         <LobbyView
           lobby={lobby} id={id} myIndex={myIndex} isHost={isHost} busy={busy} label={label} free={isFree}
-          onJoinWallet={joinWithWallet} onJoinFree={joinFree} onStart={start} onEdit={() => setEditing(true)}
+          onJoinWallet={joinWithWallet} onJoinFree={joinFree} onStart={start} onCancel={cancelGame} canCancel={isHost || (stuckIn(lobby, now) ?? 1) <= 0} onEdit={() => setEditing(true)}
           needsFunding={needsFunding} burner={burnerKey}
         />
       )}
@@ -277,7 +304,7 @@ export default function Game({ id }: { id: string }) {
       )}
 
       {lobby.phase >= PHASE.ENDED && !reveal && (
-        <Result lobby={lobby} myIndex={myIndex} id={id} label={label}
+        <Result lobby={lobby} myIndex={myIndex} id={id} label={label} now={now} isHost={isHost} onReclaim={reclaim}
           onRematch={() => router.push(`/lobby/${Math.floor(Math.random() * 4e9) + 1}?new=1&stake=${lamportsToSol(lobby.stake)}${lobby.stake.isZero() ? "&free=1" : ""}`)} />
       )}
 
@@ -343,11 +370,11 @@ function FundHelp({ burner }: { burner: PublicKey }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="card !bg-panel2 text-sm">
-      <p>The free-play faucet isn&apos;t switched on yet. Send ~0.02 devnet SOL to your session key, then tap again:</p>
+      <p>{IS_MAINNET ? "Send ~0.02 SOL to your session key for rent, then tap again:" : "The free-play faucet isn\u2019t switched on yet. Send ~0.02 devnet SOL to your session key, then tap again:"}</p>
       <button className="mt-2 w-full break-all rounded-xl border-4 border-line bg-navy p-2 text-left text-xs" onClick={() => { navigator.clipboard.writeText(burner.toBase58()); setCopied(true); }}>
         {burner.toBase58()} {copied ? "✓ copied" : "(tap to copy)"}
       </button>
-      <a className="mt-2 block text-center text-gold underline" href="https://faucet.solana.com" target="_blank" rel="noreferrer">open faucet.solana.com</a>
+      {!IS_MAINNET && <a className="mt-2 block text-center text-gold underline" href="https://faucet.solana.com" target="_blank" rel="noreferrer">open faucet.solana.com</a>}
     </div>
   );
 }
@@ -373,7 +400,7 @@ function ConnectWallet() {
   );
 }
 
-function LobbyView({ lobby, id, myIndex, isHost, busy, label, free, onJoinWallet, onJoinFree, onStart, onEdit, needsFunding, burner }: any) {
+function LobbyView({ lobby, id, myIndex, isHost, busy, label, free, onJoinWallet, onJoinFree, onStart, onCancel, canCancel, onEdit, needsFunding, burner }: any) {
   const [copied, setCopied] = useState(false);
   const players: PublicKey[] = activePlayers(lobby);
   const url = typeof window !== "undefined" ? `${window.location.origin}/lobby/${id}` : `/lobby/${id}`;
@@ -432,6 +459,11 @@ function LobbyView({ lobby, id, myIndex, isHost, busy, label, free, onJoinWallet
         </button>
       )}
       {joined && !isHost && <p className="head text-center text-xl text-white/80">you&apos;re in! waiting for the host…</p>}
+      {joined && canCancel && (
+        <button className="btn3d ghost w-full !text-base" disabled={!!busy} onClick={onCancel}>
+          cancel lobby{free ? "" : " & refund everyone"}
+        </button>
+      )}
     </section>
   );
 }
@@ -596,8 +628,21 @@ function RevealOverlay({ lobby, label, onDone }: { lobby: Lobby; label: (i: numb
   );
 }
 
-function Result({ lobby, myIndex, id, label, onRematch }: any) {
+function Result({ lobby, myIndex, id, label, onRematch, now, isHost, onReclaim }: any) {
   const players: PublicKey[] = activePlayers(lobby);
+  const canReclaim = isHost && lobby.phase === PHASE.PAID && now >= (lobby.updatedAt?.toNumber() ?? 0) + CLOSE_GRACE_SECS;
+  if (lobby.winner === WINNER.REFUND) {
+    const free = lobby.stake.isZero();
+    return (
+      <section className="relative mt-4 space-y-5 text-center">
+        <div className="head outlined spring text-6xl text-gold">CALLED OFF</div>
+        <p className="text-lg">{free ? "this game was cancelled." : `game cancelled. everyone gets their ◎${lamportsToSol(lobby.stake)} back, no fee.`}</p>
+        <div className="text-xs text-white/60">{lobby.phase === PHASE.PAID ? (free ? "done ✓" : "refunded ✓") : "refunding…"}</div>
+        {canReclaim && <button className="btn3d ghost w-full !text-base" onClick={onReclaim}>reclaim rent</button>}
+        <button className="btn3d w-full" onClick={onRematch}>new game 🔁</button>
+      </section>
+    );
+  }
   const caught = lobby.winner === WINNER.HOLDERS;
   const devIdx = lobby.roles.findIndex((r: number) => r === ROLE.DEV);
   const pot = lamportsToSol(lobby.stake) * lobby.n;
@@ -645,8 +690,9 @@ function Result({ lobby, myIndex, id, label, onRematch }: any) {
 
       <div className="grid grid-cols-2 gap-4">
         <a className="btn3d ghost !text-lg" target="_blank" rel="noreferrer" href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`}>share on X</a>
-        <a className="btn3d ghost !text-lg" target="_blank" rel="noreferrer" href={`https://explorer.solana.com/address/${PROGRAM_ID.toBase58()}?cluster=devnet`}>explorer</a>
+        <a className="btn3d ghost !text-lg" target="_blank" rel="noreferrer" href={`https://explorer.solana.com/address/${PROGRAM_ID.toBase58()}${EXPLORER_CLUSTER}`}>explorer</a>
       </div>
+      {canReclaim && <button className="btn3d ghost w-full !text-base" onClick={onReclaim}>reclaim rent</button>}
       <button className="btn3d w-full" onClick={onRematch}>rematch 🔁</button>
     </section>
   );
@@ -662,4 +708,21 @@ function Row({ k, v }: { k: string; v: string }) {
 }
 function Err({ err }: { err: string | null }) {
   return err ? <p className="card mt-4 break-words !border-danger !bg-danger/20 text-sm">{err}</p> : null;
+}
+
+/** Live TEE attestation of the ER endpoint. Never shows "verified" unless the SDK check passed. */
+function PrivacyStrip({ a }: { a: Attestation | null }) {
+  if (!a) return null;
+  const tone = a.state === "verified" ? "#8bea3c" : a.state === "failed" ? "#ff3b5c" : "#cfe9ff";
+  const text =
+    a.state === "verified"
+      ? "🔒 secrets run inside a hardware-sealed rollup · Intel TDX attestation checked just now"
+      : a.state === "failed"
+        ? `⚠️ couldn't verify the private rollup's hardware attestation (${a.error}). Roles are still access-controlled by MagicBlock, but this browser didn't confirm the TEE.`
+        : "checking the private rollup's hardware attestation…";
+  return (
+    <div className="mt-3 rounded-xl px-3 py-2 text-center text-xs font-bold" style={{ color: tone, background: "#12163a" }}>
+      {text}
+    </div>
+  );
 }

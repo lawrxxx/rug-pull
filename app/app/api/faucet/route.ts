@@ -20,6 +20,8 @@ function loadKey(): Keypair | null {
 }
 
 export async function POST(req: Request) {
+  // Never hand out real SOL.
+  if (process.env.NEXT_PUBLIC_CLUSTER === "mainnet-beta") return NextResponse.json({ error: "faucet disabled on mainnet" }, { status: 404 });
   const key = loadKey();
   if (!key) return NextResponse.json({ error: "faucet not configured" }, { status: 501 });
   let to: PublicKey;

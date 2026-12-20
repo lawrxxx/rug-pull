@@ -21,7 +21,7 @@
 Fork the structure of `rock-paper-scissor/anchor`: hidden per-player PDAs on a Private ER, `delegate_pda` + `init_permission`, `UpdateEphemeralPermissionCpi` to flip private→public at reveal, `MagicIntentBundleBuilder::commit_and_undelegate`, then base-layer payout from a never-delegated SOL vault. VRF pattern from `roll-dice-delegated` (`#[vrf]`, `create_request_scoped_randomness_ix`, `#[vrf_callback]`, `DEFAULT_EPHEMERAL_QUEUE`).
 
 ## Private ER: usable
-Documented (PER section, RPS + sealed-auction templates). Devnet TEE endpoint `https://devnet-tee.magicblock.app`, validator `MUS3hc9TCw4cGC12vHNoYcCGzJG1txjgQLZWVoeNHNd`. Clients read private accounts with a TEE auth token (`getAuthToken` in the TS SDK). No custom encryption needed.
+Documented (PER section, RPS + sealed-auction templates). Devnet TEE endpoint `https://devnet-tee.magicblock.app`, validator `MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo` (the program refuses any other validator; `MUS3…` is the public devnet-us ER, not the TEE). Clients read private accounts with a TEE auth token (`getAuthToken` in the TS SDK). No custom encryption needed.
 
 Unclear: the docs don't say explicitly that the ephemeral VRF queue serves the TEE validator. I'll verify on devnet early. If it doesn't, fallback = request VRF on base layer for role assignment before delegation, then derive per-round values from `hash(vrf_seed, round)` (still VRF-rooted), and note it in the README.
 
@@ -47,3 +47,11 @@ Devnet: `scripts/simulate.ts` with 5 generated bot wallets.
 
 ## Frontend
 Next.js (app router) + Tailwind in `/app`, wallet-adapter (Phantom, Solflare, mobile wallet adapter), gum-sdk session keys, dual connections (base RPC + TEE ER).
+
+## Final implementation notes (hackathon hardening)
+
+- `delegate_pda` takes the lobby account and checks phase `STARTING`, payer ∈ players, seat ∈ players, validator == `TEE_VALIDATOR`.
+- `begin` remaining accounts: seats, then each seat's `EphemeralPermission` PDA (owner = permission program, non-empty data).
+- `MIN_STAKE` = 0.001 SOL for real-money lobbies.
+- Feature `localnet` swaps `TEE_VALIDATOR` for MagicSVM's validator identity (tests only; never deploy it).
+- UI attestation: `verifyTeeRpcIntegrity` from `@magicblock-labs/ephemeral-rollups-sdk` 0.14.3 (`app/lib/attest.ts`).

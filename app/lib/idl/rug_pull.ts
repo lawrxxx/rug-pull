@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/rug_pull.json`.
  */
 export type RugPull = {
-  "address": "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8",
+  "address": "CEuTbCFuYJM8fzguhaEH4G3mh8oT6ppKxX4E4cka4fdw",
   "metadata": {
     "name": "rugPull",
     "version": "0.1.0",
@@ -13,6 +13,54 @@ export type RugPull = {
     "description": "Rug Pull: social deduction on MagicBlock ephemeral rollups"
   },
   "instructions": [
+    {
+      "name": "abort",
+      "docs": [
+        "ER: end a stalled game with a refund. Anyone may call it once the game",
+        "has made no progress for STUCK_SECS (VRF never answered, or nobody",
+        "resolved the vote). Follow with `settle` and `payout`."
+      ],
+      "discriminator": [
+        73,
+        205,
+        102,
+        177,
+        241,
+        200,
+        145,
+        80
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
     {
       "name": "assignRoles",
       "docs": [
@@ -144,6 +192,136 @@ export type RugPull = {
       ]
     },
     {
+      "name": "cancel",
+      "docs": [
+        "Base layer: call off a game that never got going. The host may cancel",
+        "an open lobby at any time; anyone may after LOBBY_TIMEOUT_SECS, also",
+        "when it was started but never delegated. Follow with `payout`, which",
+        "refunds every stake."
+      ],
+      "discriminator": [
+        232,
+        219,
+        223,
+        41,
+        219,
+        236,
+        220,
+        190
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "hostSeat",
+          "docs": [
+            "The host's seat, so the host's burner key may cancel too."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              },
+              {
+                "kind": "account",
+                "path": "lobby.host",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "closeGame",
+      "docs": [
+        "Base layer: reclaim rent once a game is paid and the grace period is",
+        "over. Lobby rent goes to the host, each seat's to its player.",
+        "Remaining accounts: (seat, player wallet) pairs, in seat order."
+      ],
+      "discriminator": [
+        237,
+        236,
+        157,
+        201,
+        253,
+        20,
+        248,
+        67
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "host",
+          "writable": true
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "delegatePda",
       "docs": [
         "Delegate the lobby or a seat to the (private) ER validator."
@@ -182,40 +360,7 @@ export type RugPull = {
             ],
             "program": {
               "kind": "const",
-              "value": [
-                167,
-                67,
-                199,
-                9,
-                121,
-                23,
-                235,
-                174,
-                176,
-                42,
-                112,
-                218,
-                159,
-                144,
-                49,
-                79,
-                163,
-                8,
-                67,
-                197,
-                78,
-                114,
-                52,
-                108,
-                85,
-                224,
-                115,
-                86,
-                99,
-                32,
-                253,
-                157
-              ]
+              "value": [167, 0, 107, 241, 160, 220, 114, 147, 185, 7, 125, 247, 155, 101, 223, 37, 102, 81, 88, 253, 68, 12, 236, 180, 12, 222, 96, 208, 142, 254, 160, 94]
             }
           }
         },
@@ -295,6 +440,13 @@ export type RugPull = {
           "writable": true
         },
         {
+          "name": "lobby",
+          "docs": [
+            "the game's lobby PDA (same as `pda` when delegating the lobby);",
+            "key, owner and discriminator are checked in the handler"
+          ]
+        },
+        {
           "name": "payer",
           "signer": true
         },
@@ -304,7 +456,7 @@ export type RugPull = {
         },
         {
           "name": "ownerProgram",
-          "address": "CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8"
+          "address": "CEuTbCFuYJM8fzguhaEH4G3mh8oT6ppKxX4E4cka4fdw"
         },
         {
           "name": "delegationProgram",
@@ -645,7 +797,7 @@ export type RugPull = {
         {
           "name": "feeWallet",
           "writable": true,
-          "address": "CdWUydXEY2UqZUPgVf4kfjJGPmg8DqofT15vXhD3bZRM"
+          "address": "9J8Yin3GWWxfGpUDGJPBkFGTJ6VAxPgAfw2p3MDeuiri"
         },
         {
           "name": "payer",
@@ -1365,6 +1517,31 @@ export type RugPull = {
       "code": 6013,
       "name": "badSeeds",
       "msg": "Account does not match seeds"
+    },
+    {
+      "code": 6014,
+      "name": "stakeMismatch",
+      "msg": "Stake does not match the lobby's stake"
+    },
+    {
+      "code": 6015,
+      "name": "overflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6016,
+      "name": "stakeTooSmall",
+      "msg": "Stake must be 0 (free) or at least 0.001 SOL"
+    },
+    {
+      "code": 6017,
+      "name": "badValidator",
+      "msg": "Games may only be delegated to the MagicBlock TEE validator"
+    },
+    {
+      "code": 6018,
+      "name": "permissionMissing",
+      "msg": "Every seat needs its private permission before roles are dealt"
     }
   ],
   "types": [
@@ -1553,6 +1730,17 @@ export type RugPull = {
               "bitmask of alive seats that hit PANIC SELL this round"
             ],
             "type": "u8"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "docs": [
+              "last phase change; drives cancel/abort/close timeouts"
+            ],
+            "type": "i64"
           }
         ]
       }

@@ -22,14 +22,23 @@ use ephemeral_rollups_sdk::access_control::structs::{
 };
 use ephemeral_rollups_sdk::anchor::{commit, delegate, ephemeral, vrf, vrf_callback};
 use ephemeral_rollups_sdk::consts::{EPHEMERAL_VAULT_ID, MAGIC_PROGRAM_ID, PERMISSION_PROGRAM_ID};
-use ephemeral_rollups_sdk::cpi::DelegateConfig;
+use ephemeral_rollups_sdk::cpi::{DelegateConfig, DELEGATION_PROGRAM_ID};
 use ephemeral_rollups_sdk::ephem::MagicIntentBundleBuilder;
 use ephemeral_rollups_sdk::vrf::instructions::{
     create_request_scoped_randomness_ix, RequestRandomnessParams,
 };
 use ephemeral_rollups_sdk::vrf::types::SerializableAccountMeta;
 
-declare_id!("CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8");
+declare_id!("CEuTbCFuYJM8fzguhaEH4G3mh8oT6ppKxX4E4cka4fdw");
+
+/// The only ER validator games may be delegated to: MagicBlock's TEE
+/// (Intel TDX) validator behind devnet-tee / mainnet-tee.magicblock.app.
+/// Any other validator is a public ER where every seat would be readable.
+#[cfg(not(feature = "localnet"))]
+pub const TEE_VALIDATOR: Pubkey = pubkey!("MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo");
+/// Local tests only (MagicSVM / local QFS validator identity).
+#[cfg(feature = "localnet")]
+pub const TEE_VALIDATOR: Pubkey = pubkey!("mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev");
 
 pub const LOBBY_SEED: &[u8] = b"lobby";
 pub const SEAT_SEED: &[u8] = b"seat";
@@ -38,13 +47,35 @@ pub const VAULT_SEED: &[u8] = b"vault";
 pub const MAX_PLAYERS: usize = 8;
 pub const MIN_PLAYERS: u8 = 5;
 pub const NONE: u8 = 255;
+/// Smallest real-money stake (0.001 SOL). Every payout/refund transfer is then
+/// at least 0.95 * MIN_STAKE, above the rent-exempt minimum of an empty wallet,
+/// so a player who drains their wallet after joining cannot make the payout
+/// transaction fail and lock everyone's funds.
+pub const MIN_STAKE: u64 = 1_000_000;
 /// 5% protocol fee, in basis points.
 pub const FEE_BPS: u64 = 500;
 /// Lamports moved to each player's burner (session) key at join, so it can pay
 /// ER transaction fees / VRF requests without wallet popups.
 pub const BURNER_TOPUP: u64 = 10_000_000;
 /// Protocol fee recipient (devnet).
-pub const FEE_WALLET: Pubkey = pubkey!("CdWUydXEY2UqZUPgVf4kfjJGPmg8DqofT15vXhD3bZRM");
+#[cfg(not(feature = "mainnet"))]
+pub const FEE_WALLET: Pubkey = pubkey!("9J8Yin3GWWxfGpUDGJPBkFGTJ6VAxPgAfw2p3MDeuiri");
+// Set your mainnet fee wallet here, then delete the compile_error! line.
+#[cfg(feature = "mainnet")]
+compile_error!("set the mainnet FEE_WALLET in programs/rug-pull/src/lib.rs before building with --features mainnet");
+#[cfg(feature = "mainnet")]
+pub const FEE_WALLET: Pubkey = pubkey!("11111111111111111111111111111111");
+
+/// Anyone may cancel a lobby that has not started (or whose delegation never
+/// went through) after this long. The host may cancel an open lobby any time.
+pub const LOBBY_TIMEOUT_SECS: i64 = 30 * 60;
+/// Anyone may abort a game on the ER that made no progress for this long
+/// (stuck VRF, nobody resolving). Everyone gets their stake back.
+pub const STUCK_SECS: i64 = 10 * 60;
+/// Rounds without a winner before the game ends in a refund.
+pub const MAX_ROUNDS: u8 = 20;
+/// Finished games stay readable this long before anyone may close them.
+pub const CLOSE_GRACE_SECS: i64 = 10 * 60;
 
 pub mod phase {
     pub const LOBBY: u8 = 0;
@@ -67,6 +98,8 @@ pub mod winner {
     pub const NONE: u8 = 0;
     pub const HOLDERS: u8 = 1;
     pub const DEV: u8 = 2;
+    /// Game was cancelled or aborted: every player gets their stake back.
+    pub const REFUND: u8 = 3;
 }
 
 #[ephemeral]
@@ -88,9 +121,13 @@ pub mod rug_pull {
     ) -> Result<()> {
         let burner = burner_key;
         let player = ctx.accounts.player.key();
+        let now = Clock::get()?.unix_timestamp;
         let lobby = &mut ctx.accounts.lobby;
 
         if lobby.host == Pubkey::default() {
+            require!(stake == 0 || stake >= MIN_STAKE, RugError::StakeTooSmall);
+            lobby.created_at = now;
+            lobby.updated_at = now;
             lobby.lobby_id = lobby_id;
             lobby.host = player;
             lobby.stake = stake;
@@ -113,6 +150,8 @@ pub mod rug_pull {
         }
 
         require!(lobby.phase == phase::LOBBY, RugError::WrongPhase);
+        // joiners name the stake they agreed to; never charge more than that
+        require!(stake == lobby.stake, RugError::StakeMismatch);
         require!((lobby.n as usize) < MAX_PLAYERS, RugError::LobbyFull);
         require!(
             !lobby.players[..lobby.n as usize].contains(&player),
@@ -170,14 +209,58 @@ pub mod rug_pull {
         require_keys_eq!(ctx.accounts.host.key(), lobby.host, RugError::NotHost);
         require!(lobby.n >= MIN_PLAYERS, RugError::NotEnoughPlayers);
         lobby.phase = phase::STARTING;
+        lobby.updated_at = Clock::get()?.unix_timestamp;
         Ok(())
     }
 
-    /// Delegate the lobby or a seat to the (private) ER validator.
+    /// Base layer: call off a game that never got going. The host may cancel
+    /// an open lobby at any time; anyone may after LOBBY_TIMEOUT_SECS, also
+    /// when it was started but never delegated. Follow with `payout`, which
+    /// refunds every stake.
+    pub fn cancel(ctx: Context<Cancel>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let lobby = &mut ctx.accounts.lobby;
+        let signer = ctx.accounts.signer.key();
+        let host_seat = &ctx.accounts.host_seat;
+        let by_host = (signer == lobby.host || signer == host_seat.burner) && lobby.phase == phase::LOBBY;
+        let timed_out = now >= lobby.updated_at + LOBBY_TIMEOUT_SECS;
+        require!(lobby.phase == phase::LOBBY || lobby.phase == phase::STARTING, RugError::WrongPhase);
+        require!(by_host || timed_out, RugError::TooEarly);
+        lobby.winner = winner::REFUND;
+        lobby.phase = phase::SETTLED;
+        lobby.updated_at = now;
+        Ok(())
+    }
+
+    /// Delegate the lobby or a seat to the private (TEE) ER validator.
+    /// Only for a started game, only by one of its players, only to the TEE.
     pub fn delegate_pda(ctx: Context<DelegatePda>, account_type: AccountType) -> Result<()> {
+        let validator = ctx.accounts.validator.as_ref().map(|v| v.key());
+        require!(validator == Some(TEE_VALIDATOR), RugError::BadValidator);
+        let (lobby_id, seat_player) = match &account_type {
+            AccountType::Lobby { lobby_id } => (*lobby_id, None),
+            AccountType::Seat { lobby_id, player } => (*lobby_id, Some(*player)),
+        };
+        let lobby_info = &ctx.accounts.lobby;
+        let (lobby_key, _) = Pubkey::find_program_address(&[LOBBY_SEED, &lobby_id.to_le_bytes()], &crate::ID);
+        require_keys_eq!(lobby_info.key(), lobby_key, RugError::BadSeeds);
+        // the lobby may already be delegated (its data stays readable on base)
+        require!(
+            *lobby_info.owner == crate::ID || *lobby_info.owner == DELEGATION_PROGRAM_ID,
+            RugError::BadSeeds
+        );
+        let lobby = {
+            let data = lobby_info.try_borrow_data()?;
+            Lobby::try_deserialize(&mut &data[..])?
+        };
+        require!(lobby.phase == phase::STARTING, RugError::WrongPhase);
+        let players = &lobby.players[..lobby.n as usize];
+        require!(players.contains(&ctx.accounts.payer.key()), RugError::NotAPlayer);
+        if let Some(p) = seat_player {
+            require!(players.contains(&p), RugError::NotAPlayer);
+        }
         let seeds = account_type.seeds();
         let refs: Vec<&[u8]> = seeds.iter().map(|s| s.as_slice()).collect();
-        let validator = ctx.accounts.validator.as_ref().map(|v| v.key());
         ctx.accounts.delegate_pda(
             &ctx.accounts.payer,
             &refs,
@@ -198,22 +281,53 @@ pub mod rug_pull {
             require_keys_eq!(acc.key(), lobby.players[i], RugError::WrongPlayerAccounts);
         }
         lobby.phase = phase::PAID;
+        lobby.updated_at = Clock::get()?.unix_timestamp;
+        let id = lobby.lobby_id.to_le_bytes();
+        let seeds: &[&[&[u8]]] = &[&[VAULT_SEED, &id, &[ctx.bumps.vault]]];
+        if lobby.winner == winner::REFUND {
+            for acc in ctx.remaining_accounts {
+                vault_pay(&ctx.accounts.vault, acc, &ctx.accounts.system_program, seeds, lobby.stake)?;
+            }
+            emit!(PaidOut { lobby_id: lobby.lobby_id, share: lobby.stake, winners: lobby.n, fee: 0 });
+            return Ok(());
+        }
         let winners: Vec<usize> = (0..n).filter(|&i| lobby.is_winner(i)).collect();
-        let pot = lobby.stake * lobby.n as u64;
+        let pot = lobby.stake.checked_mul(lobby.n as u64).ok_or(RugError::Overflow)?;
         if pot == 0 || winners.is_empty() {
             return Ok(());
         }
-        let fee = pot * FEE_BPS / 10_000;
+        let fee = pot / 10_000 * FEE_BPS + pot % 10_000 * FEE_BPS / 10_000;
         let share = (pot - fee) / winners.len() as u64;
         let dust = pot - fee - share * winners.len() as u64;
 
-        let id = lobby.lobby_id.to_le_bytes();
-        let seeds: &[&[&[u8]]] = &[&[VAULT_SEED, &id, &[ctx.bumps.vault]]];
         for &i in &winners {
             vault_pay(&ctx.accounts.vault, &ctx.remaining_accounts[i], &ctx.accounts.system_program, seeds, share)?;
         }
         vault_pay(&ctx.accounts.vault, &ctx.accounts.fee_wallet, &ctx.accounts.system_program, seeds, fee + dust)?;
         emit!(PaidOut { lobby_id: lobby.lobby_id, share, winners: winners.len() as u8, fee: fee + dust });
+        Ok(())
+    }
+
+    /// Base layer: reclaim rent once a game is paid and the grace period is
+    /// over. Lobby rent goes to the host, each seat's to its player.
+    /// Remaining accounts: (seat, player wallet) pairs, in seat order.
+    pub fn close_game<'info>(ctx: Context<'info, CloseGame<'info>>) -> Result<()> {
+        let lobby = &ctx.accounts.lobby;
+        require!(lobby.phase == phase::PAID, RugError::WrongPhase);
+        require!(
+            Clock::get()?.unix_timestamp >= lobby.updated_at + CLOSE_GRACE_SECS,
+            RugError::TooEarly
+        );
+        let n = lobby.n as usize;
+        require!(ctx.remaining_accounts.len() == 2 * n, RugError::WrongSeatAccounts);
+        for i in 0..n {
+            let seat = &ctx.remaining_accounts[2 * i];
+            let player = &ctx.remaining_accounts[2 * i + 1];
+            require_keys_eq!(seat.key(), seat_pda(lobby.lobby_id, &lobby.players[i]), RugError::WrongSeatAccounts);
+            require_keys_eq!(*seat.owner, crate::ID, RugError::WrongSeatAccounts);
+            require_keys_eq!(player.key(), lobby.players[i], RugError::WrongPlayerAccounts);
+            close_raw(seat, player)?;
+        }
         Ok(())
     }
 
@@ -261,16 +375,30 @@ pub mod rug_pull {
     }
 
     /// Kick off the game on the ER: request VRF for role assignment.
-    /// Remaining accounts: every seat, in order.
+    /// Remaining accounts: every seat in order, then every seat's ephemeral
+    /// permission in the same order. Roles are only dealt once every seat is
+    /// private, so nobody can deal them into publicly readable accounts.
     pub fn begin<'info>(ctx: Context<'info, RequestVrf<'info>>, client_seed: u8) -> Result<()> {
+        let n = ctx.accounts.lobby.n as usize;
+        require!(ctx.remaining_accounts.len() == 2 * n, RugError::WrongSeatAccounts);
+        let (seats, perms) = ctx.remaining_accounts.split_at(n);
         {
             let lobby = &mut ctx.accounts.lobby;
             require!(lobby.phase == phase::STARTING, RugError::WrongPhase);
-            lobby.require_player(&ctx.accounts.payer.key(), ctx.remaining_accounts)?;
+            lobby.require_player(&ctx.accounts.payer.key(), seats)?;
+            for (seat, perm) in seats.iter().zip(perms) {
+                require_keys_eq!(perm.key(), EphemeralPermission::find_pda(&seat.key()).0, RugError::PermissionMissing);
+                require!(
+                    // ephemeral accounts hold 0 lamports; owner + data prove it exists
+                    *perm.owner == PERMISSION_PROGRAM_ID && !perm.data_is_empty(),
+                    RugError::PermissionMissing
+                );
+            }
             lobby.phase = phase::ASSIGNING;
+            lobby.updated_at = Clock::get()?.unix_timestamp;
         }
         let disc = instruction::AssignRoles::DISCRIMINATOR.to_vec();
-        request_vrf(&ctx, disc, client_seed)
+        request_vrf_parts(ctx.accounts, seats, disc, client_seed)
     }
 
     /// Cast (or change) a sealed vote. Signer may be the player wallet or its
@@ -295,6 +423,7 @@ pub mod rug_pull {
         let all_in = lobby.voted & lobby.alive == lobby.alive;
         if all_in {
             lobby.phase = phase::RESOLVING;
+            lobby.updated_at = now;
             let disc = instruction::ResolveRound::DISCRIMINATOR.to_vec();
             return request_vrf_parts(&accs.vrf, ctx.remaining_accounts, disc, seed);
         }
@@ -310,6 +439,7 @@ pub mod rug_pull {
             require!(now >= lobby.vote_close, RugError::TooEarly);
             lobby.require_player(&ctx.accounts.payer.key(), ctx.remaining_accounts)?;
             lobby.phase = phase::RESOLVING;
+            lobby.updated_at = now;
         }
         let disc = instruction::ResolveRound::DISCRIMINATOR.to_vec();
         request_vrf(&ctx, disc, client_seed)
@@ -372,6 +502,8 @@ pub mod rug_pull {
             finish(lobby, &seats, winner::HOLDERS);
         } else if lobby.alive.count_ones() <= 2 {
             finish(lobby, &seats, winner::DEV);
+        } else if lobby.round >= MAX_ROUNDS {
+            finish(lobby, &seats, winner::REFUND);
         } else {
             lobby.round += 1;
             give_hints(lobby, &mut seats, &mut rng);
@@ -422,6 +554,24 @@ pub mod rug_pull {
         Ok(())
     }
 
+    /// ER: end a stalled game with a refund. Anyone may call it once the game
+    /// has made no progress for STUCK_SECS (VRF never answered, or nobody
+    /// resolved the vote). Follow with `settle` and `payout`.
+    pub fn abort(ctx: Context<Abort>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let lobby = &mut ctx.accounts.lobby;
+        let since = match lobby.phase {
+            phase::STARTING | phase::ASSIGNING | phase::RESOLVING => lobby.updated_at,
+            phase::VOTING => lobby.vote_close,
+            _ => return err!(RugError::WrongPhase),
+        };
+        require!(now >= since + STUCK_SECS, RugError::TooEarly);
+        lobby.winner = winner::REFUND;
+        lobby.phase = phase::ENDED;
+        lobby.updated_at = now;
+        Ok(())
+    }
+
     /// Commit the finished game and every seat back to Solana and undelegate.
     /// Remaining accounts: every seat, in order (writable).
     pub fn settle<'info>(ctx: Context<'info, Settle<'info>>) -> Result<()> {
@@ -432,6 +582,7 @@ pub mod rug_pull {
             require_keys_eq!(acc.key(), seat_pda(lobby.lobby_id, &lobby.players[i]), RugError::WrongSeatAccounts);
         }
         lobby.phase = phase::SETTLED;
+        lobby.updated_at = Clock::get()?.unix_timestamp;
         lobby.exit(&crate::ID)?;
         let mut accounts = vec![lobby.to_account_info()];
         accounts.extend(ctx.remaining_accounts.iter().cloned());
@@ -481,6 +632,16 @@ fn vault_pay<'info>(
         ),
         amount,
     )
+}
+
+/// Close a program-owned account, sending its lamports to `to`.
+fn close_raw<'info>(acc: &AccountInfo<'info>, to: &AccountInfo<'info>) -> Result<()> {
+    let lamports = acc.lamports();
+    **to.try_borrow_mut_lamports()? += lamports;
+    **acc.try_borrow_mut_lamports()? = 0;
+    acc.assign(&anchor_lang::system_program::ID);
+    acc.resize(0)?;
+    Ok(())
 }
 
 pub fn seat_pda(lobby_id: u64, player: &Pubkey) -> Pubkey {
@@ -553,6 +714,7 @@ fn store_seats<'info>(seats: &[Seat], accs: &[AccountInfo<'info>]) -> Result<()>
 fn open_round(lobby: &mut Lobby) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     lobby.phase = phase::VOTING;
+    lobby.updated_at = now;
     lobby.voted = 0;
     lobby.panic = 0;
     lobby.vote_open = now + lobby.discuss_secs as i64;
@@ -562,6 +724,9 @@ fn open_round(lobby: &mut Lobby) -> Result<()> {
 
 fn finish(lobby: &mut Lobby, seats: &[Seat], w: u8) {
     lobby.winner = w;
+    if let Ok(c) = Clock::get() {
+        lobby.updated_at = c.unix_timestamp;
+    }
     lobby.phase = phase::ENDED;
     for (i, s) in seats.iter().enumerate() {
         lobby.roles[i] = s.role;
@@ -644,6 +809,33 @@ pub struct Join<'info> {
 }
 
 #[derive(Accounts)]
+pub struct Cancel<'info> {
+    #[account(mut, seeds = [LOBBY_SEED, &lobby.lobby_id.to_le_bytes()], bump)]
+    pub lobby: Account<'info, Lobby>,
+    /// The host's seat, so the host's burner key may cancel too.
+    #[account(seeds = [SEAT_SEED, &lobby.lobby_id.to_le_bytes(), lobby.host.as_ref()], bump)]
+    pub host_seat: Account<'info, Seat>,
+    pub signer: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct Abort<'info> {
+    #[account(mut, seeds = [LOBBY_SEED, &lobby.lobby_id.to_le_bytes()], bump)]
+    pub lobby: Account<'info, Lobby>,
+    pub signer: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct CloseGame<'info> {
+    #[account(mut, close = host, seeds = [LOBBY_SEED, &lobby.lobby_id.to_le_bytes()], bump)]
+    pub lobby: Account<'info, Lobby>,
+    /// CHECK: receives the lobby rent; must be the host
+    #[account(mut, address = lobby.host)]
+    pub host: UncheckedAccount<'info>,
+    pub signer: Signer<'info>,
+}
+
+#[derive(Accounts)]
 pub struct Start<'info> {
     #[account(mut, seeds = [LOBBY_SEED, &lobby.lobby_id.to_le_bytes()], bump)]
     pub lobby: Account<'info, Lobby>,
@@ -656,6 +848,9 @@ pub struct DelegatePda<'info> {
     /// CHECK: the lobby or seat PDA to delegate (seeds from `account_type`)
     #[account(mut, del)]
     pub pda: UncheckedAccount<'info>,
+    /// CHECK: the game's lobby PDA (same as `pda` when delegating the lobby);
+    /// key, owner and discriminator are checked in the handler
+    pub lobby: UncheckedAccount<'info>,
     pub payer: Signer<'info>,
     /// CHECK: the ER validator to delegate to
     pub validator: Option<UncheckedAccount<'info>>,
@@ -782,6 +977,9 @@ pub struct Lobby {
     pub names: [[u8; 12]; MAX_PLAYERS],
     /// bitmask of alive seats that hit PANIC SELL this round
     pub panic: u8,
+    pub created_at: i64,
+    /// last phase change; drives cancel/abort/close timeouts
+    pub updated_at: i64,
 }
 
 impl Lobby {
@@ -799,8 +997,11 @@ impl Lobby {
         if self.players[..self.n as usize].contains(who) {
             return Ok(());
         }
-        // burner keys count too
-        for a in seats {
+        // burner keys count too; only real seats of this lobby
+        for (i, a) in seats.iter().enumerate().take(self.n as usize) {
+            if a.key() != seat_pda(self.lobby_id, &self.players[i]) || *a.owner != crate::ID {
+                continue;
+            }
             let data = a.try_borrow_data()?;
             if let Ok(s) = Seat::try_deserialize(&mut &data[..]) {
                 if s.burner == *who {
@@ -898,4 +1099,14 @@ pub enum RugError {
     WrongPlayerAccounts,
     #[msg("Account does not match seeds")]
     BadSeeds,
+    #[msg("Stake does not match the lobby's stake")]
+    StakeMismatch,
+    #[msg("Arithmetic overflow")]
+    Overflow,
+    #[msg("Stake must be 0 (free) or at least 0.001 SOL")]
+    StakeTooSmall,
+    #[msg("Games may only be delegated to the MagicBlock TEE validator")]
+    BadValidator,
+    #[msg("Every seat needs its private permission before roles are dealt")]
+    PermissionMissing,
 }
