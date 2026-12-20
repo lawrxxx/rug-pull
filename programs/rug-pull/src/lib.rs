@@ -29,7 +29,7 @@ use ephemeral_rollups_sdk::vrf::instructions::{
 };
 use ephemeral_rollups_sdk::vrf::types::SerializableAccountMeta;
 
-declare_id!("HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB");
+declare_id!("3NiD5LsLeB21vVoybNVsmRTsGrWBbiDsEY6SWp7pCQ84");
 
 /// The only ER validator games may be delegated to: MagicBlock's TEE
 /// (Intel TDX) validator behind devnet-tee / mainnet-tee.magicblock.app.
@@ -59,7 +59,7 @@ pub const FEE_BPS: u64 = 500;
 pub const BURNER_TOPUP: u64 = 10_000_000;
 /// Protocol fee recipient (devnet).
 #[cfg(not(feature = "mainnet"))]
-pub const FEE_WALLET: Pubkey = pubkey!("6jfeSTWikUNRPZtepQqtFyWXyGbFqbuxC9m8rb7tQw9o");
+pub const FEE_WALLET: Pubkey = pubkey!("9J8Yin3GWWxfGpUDGJPBkFGTJ6VAxPgAfw2p3MDeuiri");
 // Set your mainnet fee wallet here, then delete the compile_error! line.
 #[cfg(feature = "mainnet")]
 compile_error!("set the mainnet FEE_WALLET in programs/rug-pull/src/lib.rs before building with --features mainnet");

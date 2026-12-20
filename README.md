@@ -13,9 +13,9 @@ Among Us for crypto friends: a social deduction game on Solana, running inside a
 - Dev eliminated → surviving holders split the treasury. Dev reaches the final 2 → the dev takes it all. 5% protocol fee.
 - Free mode: stake 0, points only, for demos.
 
-**Devnet program id:** `HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB` ([explorer](https://explorer.solana.com/address/HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB?cluster=devnet))
+**Devnet program id:** `3NiD5LsLeB21vVoybNVsmRTsGrWBbiDsEY6SWp7pCQ84` ([explorer](https://explorer.solana.com/address/3NiD5LsLeB21vVoybNVsmRTsGrWBbiDsEY6SWp7pCQ84?cluster=devnet))
 
-Verified on devnet with `npm run simulate` against the hardened program: 5 bots joined lobby #3437231849, the game was delegated to the MagicBlock TEE, VRF assigned roles, bot1 could not read bot0's seat, 3 rounds ran on the ER (the dev was caught in round 3), settle committed back to Solana, and the 2 surviving holders were paid 0.02375 SOL each (0.05 pot − 5% fee, split). [start + delegate tx](https://explorer.solana.com/tx/2iZG7VPaJAJo8Piqqkpo8LD7cPa6SEnX6fL5KCdDh73JBmo8sbaXtn7VDBHFyzvQhVXANK4xdoy3b3t19TJKQNQ3?cluster=devnet) · [payout tx](https://explorer.solana.com/tx/4xkf44MKPcyDM9HkxeWnindv1CJHBaku11bNzPRSvE35tm9zjbFPTweZY3hV9eZ8ih22oVbA6BDPFsGWKspwNFRL?cluster=devnet)
+Verified on devnet with `npm run simulate` against the hardened program (then deployed at `HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB`; the current deployment is the same code with a new fee wallet and upgrade authority): 5 bots joined lobby #3437231849, the game was delegated to the MagicBlock TEE, VRF assigned roles, bot1 could not read bot0's seat, 3 rounds ran on the ER (the dev was caught in round 3), settle committed back to Solana, and the 2 surviving holders were paid 0.02375 SOL each (0.05 pot − 5% fee, split). [start + delegate tx](https://explorer.solana.com/tx/2iZG7VPaJAJo8Piqqkpo8LD7cPa6SEnX6fL5KCdDh73JBmo8sbaXtn7VDBHFyzvQhVXANK4xdoy3b3t19TJKQNQ3?cluster=devnet) · [payout tx](https://explorer.solana.com/tx/4xkf44MKPcyDM9HkxeWnindv1CJHBaku11bNzPRSvE35tm9zjbFPTweZY3hV9eZ8ih22oVbA6BDPFsGWKspwNFRL?cluster=devnet)
 
 ## Repo layout
 
@@ -72,7 +72,7 @@ solana program deploy target/deploy/rug_pull.so --program-id target/deploy/rug_p
 | `NEXT_PUBLIC_ER_URL` | `https://devnet-tee.magicblock.app` |
 | `NEXT_PUBLIC_ER_WS_URL` | `wss://devnet-tee.magicblock.app` (optional) |
 | `NEXT_PUBLIC_ER_VALIDATOR` | `MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo` (optional) |
-| `NEXT_PUBLIC_PROGRAM_ID` | `HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB` |
+| `NEXT_PUBLIC_PROGRAM_ID` | `3NiD5LsLeB21vVoybNVsmRTsGrWBbiDsEY6SWp7pCQ84` |
 | `NEXT_PUBLIC_SITE_URL` | optional: `https://rug-pull-three.vercel.app` (defaults to the Vercel production domain) |
 
 3. Deploy. `/lobby/<id>` links open straight into a lobby, and the Open Graph and Twitter preview images are generated at `/opengraph-image`.

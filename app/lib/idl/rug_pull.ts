@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/rug_pull.json`.
  */
 export type RugPull = {
-  "address": "HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB",
+  "address": "3NiD5LsLeB21vVoybNVsmRTsGrWBbiDsEY6SWp7pCQ84",
   "metadata": {
     "name": "rugPull",
     "version": "0.1.0",
@@ -360,7 +360,7 @@ export type RugPull = {
             ],
             "program": {
               "kind": "const",
-              "value": [252, 113, 146, 181, 131, 249, 145, 231, 217, 93, 252, 220, 193, 64, 47, 40, 144, 5, 121, 208, 17, 226, 85, 104, 174, 160, 176, 180, 147, 19, 213, 172]
+              "value": [35, 71, 42, 67, 75, 237, 190, 142, 205, 219, 219, 8, 235, 208, 202, 205, 101, 119, 14, 121, 210, 71, 94, 173, 22, 61, 25, 125, 49, 209, 44, 125]
             }
           }
         },
@@ -456,7 +456,7 @@ export type RugPull = {
         },
         {
           "name": "ownerProgram",
-          "address": "HzSBhUXaWxYLybj284tsjXobTAxyrWRgvcj3G28b5jJB"
+          "address": "3NiD5LsLeB21vVoybNVsmRTsGrWBbiDsEY6SWp7pCQ84"
         },
         {
           "name": "delegationProgram",
@@ -797,7 +797,7 @@ export type RugPull = {
         {
           "name": "feeWallet",
           "writable": true,
-          "address": "6jfeSTWikUNRPZtepQqtFyWXyGbFqbuxC9m8rb7tQw9o"
+          "address": "9J8Yin3GWWxfGpUDGJPBkFGTJ6VAxPgAfw2p3MDeuiri"
         },
         {
           "name": "payer",
