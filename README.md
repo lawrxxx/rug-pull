@@ -2,6 +2,8 @@
 
 > one of your friends is the dev. find them before they rug you.
 
+**Rug Pull is a multiplayer social deduction game where hidden information, verifiable randomness and real on-chain stakes collide.** MagicBlock keeps roles, hints and sealed votes private inside a TEE-backed Ephemeral Rollup. Solana holds the stakes and settles the payout.
+
 Among Us for crypto friends: a social deduction game on Solana, running inside a **MagicBlock Private Ephemeral Rollup** with **MagicBlock VRF**. Built for the MagicBlock Solana Blitz v11 hackathon.
 
 - 5–8 players join a lobby and each stake the same amount of devnet SOL into a shared treasury.
@@ -32,9 +34,13 @@ PLAN.md             SDK versions, the example we started from, design notes
 Prereqs: Rust, Solana CLI 3.x, Anchor 1.0.2, Node 22.
 
 ```bash
-# program + local tests (5-bot games: holders win, dev wins, free mode)
-anchor build
-anchor test --skip-local-validator --skip-deploy   # runs cargo test in tests/magicsvm
+# program + local tests (MagicSVM: base layer + private ER + VRF + permissions)
+# tests need the `localnet` build, which trusts MagicSVM's validator identity as the TEE
+cargo-build-sbf --manifest-path programs/rug-pull/Cargo.toml --arch v3 --features localnet
+cargo test --manifest-path tests/magicsvm/Cargo.toml -- --nocapture   # 19 tests
+
+# check MagicBlock's TEE attestation yourself (same check the game UI runs)
+cd app && npm run verify-tee
 
 # frontend
 cd app
@@ -107,9 +113,29 @@ Versions are pinned to the current official examples (see PLAN.md): `ephemeral-r
   - Tradeoff: this is a minimal burner, not MagicBlock's `gum` session-token program. It's scoped to one seat and can only vote. Using `gum` would mean the ER reading a non-delegated session-token account, which I couldn't confirm in the docs for a TEE validator. Losing browser storage loses the burner, though the wallet itself can still vote.
 
 ### Privacy model and tradeoffs
-- Private ER is the primary path, so no custom encryption is needed. Trust assumption: the TEE (Intel TDX) operator. The SDK exposes `verifyTeeRpcIntegrity` for attestation; it isn't wired into the UI yet.
+- Private ER is the primary path, so no custom encryption is needed. Trust assumption: the TEE (Intel TDX) operator.
+- **Attestation is checked live.** The game screen calls the SDK's `verifyTeeRpcIntegrity` on the ER endpoint and shows the result: verified, failed (with the reason), or checking. It never shows "verified" unless the check passed. `npm run verify-tee` runs the same check from a terminal; it passes against `devnet-tee.magicblock.app`. What a pass proves: a fresh Intel-signed TDX quote over our random 64-byte challenge. What it doesn't prove: which code runs inside, because MagicBlock publishes no reference measurements (MRTD/RTMR) to pin.
 - "Who has voted" (not "for whom") is public, so the table knows who is still thinking.
 - The base-layer copies of seats are stale snapshots from join time (role unassigned) until `settle` commits the final state back.
+
+## Security model
+
+Every guard below has a test in `tests/magicsvm/tests/game.rs`.
+
+| Threat | Guard |
+|---|---|
+| Delegating a game to a public (non-TEE) validator, so every seat is readable | `delegate_pda` only accepts `TEE_VALIDATOR` (`MTEW…`, MagicBlock's TDX validator) |
+| An outsider delegating an open lobby to freeze it, or someone else's seat | `delegate_pda` requires a `STARTING` lobby, a payer who is one of its players, and a seat that belongs to it |
+| Dealing roles before seats are private (anyone could read who the dev is) | `begin` takes every seat's ephemeral permission and refuses VRF until all exist |
+| Reading another player's role, hint or vote | per-seat ephemeral permission with members derived on-chain (wallet + session key only) |
+| Forged or replayed randomness | `#[vrf_callback]` requires the VRF program's scoped identity signer; callbacks are phase-gated, so each runs once |
+| Voting for someone else, for yourself, while eliminated, or outside the window | `vote` checks signer ↔ seat, target, alive mask and `vote_open` |
+| Double payout, early payout, paying a non-player | `payout` needs `SETTLED`, flips to `PAID` first, and checks every wallet against `lobby.players` |
+| Funds stuck in an unfilled lobby | `cancel`: host any time, anyone after 30 min; `payout` then refunds every stake |
+| Funds stuck in a stalled game (AFK, VRF never answered) | `abort` after 10 min without progress, `MAX_ROUNDS` cap; both end in a full refund |
+| A player emptying their wallet so the payout transfer fails and locks everyone | stakes are 0 or ≥ 0.001 SOL, so every transfer clears the rent-exempt minimum |
+
+Two of these were real bugs in the first deployed program, both reproduced with probe tests before the fix: roles could be dealt into public seats, and anyone could delegate any lobby to any validator.
 
 ## 3-minute demo script
 
@@ -123,9 +149,11 @@ Versions are pinned to the current official examples (see PLAN.md): `ephemeral-r
 8. **(2:45) Under the hood.** Show the `simulate` output in a terminal: VRF tx, ER rounds, commit, payout signatures.
 
 ## Known limits
-- No refund if a lobby never reaches 5 players (MVP).
-- Short addresses instead of .sol names.
-- Devnet only.
+- **The program on devnet is the pre-fix build.** The fixes above are on the `claude/ecstatic-edison-5aivi4` branch and need a redeploy by the upgrade authority (see "Deploying the program yourself"). The updated frontend is not compatible with the old program, so redeploy the program before deploying the frontend.
+- Privacy tests run on MagicSVM, which emulates the permission layer. The devnet TEE enforces the same permissions. `npm run simulate` checks unreadable seats on the real TEE, but it hasn't been re-run against the fixed program yet.
+- Attestation proves genuine TDX hardware, not the exact code inside (no published measurements).
+- The session key is a minimal burner, not MagicBlock's `gum` session-token program.
+- Short addresses instead of .sol names. Devnet only.
 
 ## Rug Station redesign
 
