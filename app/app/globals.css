@@ -7,13 +7,13 @@
   --color-rug: #ff2e63;
   --color-pump: #7c5cff;
   --color-gold: #ffd23f;
-  --font-display: "Arial Black", "Helvetica Neue", Impact, system-ui, sans-serif;
+  --font-display: var(--font-brand), "Arial Black", "Helvetica Neue", Impact, system-ui, sans-serif;
 }
 
 html, body { background: var(--color-ink); color: #f4f1ff; }
 body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 
-.display { font-family: var(--font-display); letter-spacing: -0.03em; }
+.display { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.03em; }
 .glow-acid { text-shadow: 0 0 24px rgb(182 255 59 / 0.55); }
 .glow-rug { text-shadow: 0 0 24px rgb(255 46 99 / 0.6); }
 

@@ -67,7 +67,7 @@ solana program deploy target/deploy/rug_pull.so --program-id target/deploy/rug_p
 | `NEXT_PUBLIC_ER_WS_URL` | `wss://devnet-tee.magicblock.app` (optional) |
 | `NEXT_PUBLIC_ER_VALIDATOR` | `MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo` (optional) |
 | `NEXT_PUBLIC_PROGRAM_ID` | `CFw2e8qfwnCxQWwps9gXhDoczsDHMdAeWZFkiQj5acN8` |
-| `NEXT_PUBLIC_SITE_URL` | your production URL, e.g. `https://rug-pull.vercel.app` (for OG links) |
+| `NEXT_PUBLIC_SITE_URL` | optional: `https://rug-pull-three.vercel.app` (defaults to the Vercel production domain) |
 
 3. Deploy. `/lobby/<id>` links open straight into a lobby, and the Open Graph and Twitter preview images are generated at `/opengraph-image`.
 
