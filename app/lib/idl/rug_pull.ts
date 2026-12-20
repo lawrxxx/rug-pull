@@ -14,6 +14,54 @@ export type RugPull = {
   },
   "instructions": [
     {
+      "name": "abort",
+      "docs": [
+        "ER: end a stalled game with a refund. Anyone may call it once the game",
+        "has made no progress for STUCK_SECS (VRF never answered, or nobody",
+        "resolved the vote). Follow with `settle` and `payout`."
+      ],
+      "discriminator": [
+        73,
+        205,
+        102,
+        177,
+        241,
+        200,
+        145,
+        80
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "assignRoles",
       "docs": [
         "VRF callback: pick the dev and hand out the first hints."
@@ -142,6 +190,136 @@ export type RugPull = {
           "type": "u8"
         }
       ]
+    },
+    {
+      "name": "cancel",
+      "docs": [
+        "Base layer: call off a game that never got going. The host may cancel",
+        "an open lobby at any time; anyone may after LOBBY_TIMEOUT_SECS, also",
+        "when it was started but never delegated. Follow with `payout`, which",
+        "refunds every stake."
+      ],
+      "discriminator": [
+        232,
+        219,
+        223,
+        41,
+        219,
+        236,
+        220,
+        190
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "hostSeat",
+          "docs": [
+            "The host's seat, so the host's burner key may cancel too."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              },
+              {
+                "kind": "account",
+                "path": "lobby.host",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "closeGame",
+      "docs": [
+        "Base layer: reclaim rent once a game is paid and the grace period is",
+        "over. Lobby rent goes to the host, each seat's to its player.",
+        "Remaining accounts: (seat, player wallet) pairs, in seat order."
+      ],
+      "discriminator": [
+        237,
+        236,
+        157,
+        201,
+        253,
+        20,
+        248,
+        67
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "host",
+          "writable": true
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
     },
     {
       "name": "delegatePda",
@@ -1365,6 +1543,16 @@ export type RugPull = {
       "code": 6013,
       "name": "badSeeds",
       "msg": "Account does not match seeds"
+    },
+    {
+      "code": 6014,
+      "name": "stakeMismatch",
+      "msg": "Stake does not match the lobby's stake"
+    },
+    {
+      "code": 6015,
+      "name": "overflow",
+      "msg": "Arithmetic overflow"
     }
   ],
   "types": [
@@ -1553,6 +1741,17 @@ export type RugPull = {
               "bitmask of alive seats that hit PANIC SELL this round"
             ],
             "type": "u8"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "docs": [
+              "last phase change; drives cancel/abort/close timeouts"
+            ],
+            "type": "i64"
           }
         ]
       }

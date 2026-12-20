@@ -16,5 +16,7 @@ export function demoLobby(kind: string, me: PublicKey): Lobby {
     lastVotes: Array(8).fill(NONE), lastEliminated: NONE, roles: Array(8).fill(0), winner: 0,
     looks: [0x13, 0x22, 0x04, 0x45, 0x07, 0x09, 0x1b, 0], names: Array.from({ length: 8 }, (_, i) => Array.from(encodeName(names[i] ?? ""))),
     panic: 0,
+    createdAt: new BN(0),
+    updatedAt: new BN(0),
   };
 }
