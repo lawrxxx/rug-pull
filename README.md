@@ -126,3 +126,14 @@ Versions are pinned to the current official examples (see PLAN.md): `ephemeral-r
 - No refund if a lobby never reaches 5 players (MVP).
 - Short addresses instead of .sol names.
 - Devnet only.
+
+## Rug Station redesign
+
+Original cartoon art, all of it drawn as inline SVG (`app/components/Degen.tsx`, `Scenes.tsx`). The headline font is Lilita One and the body font is Nunito.
+
+- **PANIC SELL**: during discussion, once more than half of the alive degens hit it, the vote opens early (`panic` instruction, runs on the ER).
+- **Customize**: in the lobby, tap your degen to pick 1 of 12 colors, an accessory and a nickname (`set_look`, base layer).
+- **Free play**: nickname only, no wallet. The burner session key is the player. `/api/faucet` funds its rent if the optional server env var `FAUCET_SECRET_KEY` (a devnet keypair, JSON or base58) is set. Otherwise the UI shows the burner address so you can fund it from faucet.solana.com.
+- **Preview without a table**: `/lobby/1?demo=lobby` or `?demo=vote` (mock data, no chain calls).
+
+Screenshots: `docs/landing.png`, `docs/lobby.png`, `docs/voting.png`.

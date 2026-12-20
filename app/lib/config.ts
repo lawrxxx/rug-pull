@@ -11,7 +11,7 @@ export const ER_VALIDATOR = new PublicKey(
   process.env.NEXT_PUBLIC_ER_VALIDATOR || "MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo",
 );
 export const PROGRAM_ID = new PublicKey(process.env.NEXT_PUBLIC_PROGRAM_ID || idl.address);
-export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "";
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://rug-pull-three.vercel.app";
 export const CLUSTER = "devnet";
 
 export const DISCUSS_SECS = 60;

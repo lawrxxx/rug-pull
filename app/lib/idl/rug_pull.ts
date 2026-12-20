@@ -506,6 +506,79 @@ export type RugPull = {
       ]
     },
     {
+      "name": "panic",
+      "docs": [
+        "PANIC SELL: vote to end discussion early. Once more than half of the",
+        "alive players have panicked, voting opens immediately."
+      ],
+      "discriminator": [
+        53,
+        209,
+        63,
+        219,
+        113,
+        108,
+        125,
+        195
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "seat",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              },
+              {
+                "kind": "account",
+                "path": "seat.player",
+                "account": "seat"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "payout",
       "docs": [
         "Pay out once the game is back on Solana. Remaining accounts: every",
@@ -814,6 +887,93 @@ export type RugPull = {
             "array": [
               "u8",
               32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "setLook",
+      "docs": [
+        "Cosmetic: pick your degen's color (low 4 bits), accessory (high 4 bits)",
+        "and a nickname. Base layer, lobby phase only. Wallet or burner may sign."
+      ],
+      "discriminator": [
+        180,
+        85,
+        205,
+        95,
+        122,
+        121,
+        110,
+        1
+      ],
+      "accounts": [
+        {
+          "name": "lobby",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  98,
+                  98,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              }
+            ]
+          }
+        },
+        {
+          "name": "seat",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lobby.lobby_id",
+                "account": "lobby"
+              },
+              {
+                "kind": "account",
+                "path": "seat.player",
+                "account": "seat"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "look",
+          "type": "u8"
+        },
+        {
+          "name": "name",
+          "type": {
+            "array": [
+              "u8",
+              12
             ]
           }
         }
@@ -1356,6 +1516,42 @@ export type RugPull = {
           },
           {
             "name": "winner",
+            "type": "u8"
+          },
+          {
+            "name": "looks",
+            "docs": [
+              "cosmetic: color (low 4 bits) + accessory (high 4 bits) per seat"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "names",
+            "docs": [
+              "cosmetic: utf-8 nickname per seat (zero padded)"
+            ],
+            "type": {
+              "array": [
+                {
+                  "array": [
+                    "u8",
+                    12
+                  ]
+                },
+                8
+              ]
+            }
+          },
+          {
+            "name": "panic",
+            "docs": [
+              "bitmask of alive seats that hit PANIC SELL this round"
+            ],
             "type": "u8"
           }
         ]

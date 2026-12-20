@@ -64,6 +64,9 @@ export interface Lobby {
   lastEliminated: number;
   roles: number[];
   winner: number;
+  looks: number[];
+  names: number[][];
+  panic: number;
 }
 
 export interface Seat {
@@ -80,6 +83,22 @@ export interface Seat {
 export const isAlive = (l: Lobby, i: number) => (l.alive & (1 << i)) !== 0;
 export const hasVoted = (l: Lobby, i: number) => (l.voted & (1 << i)) !== 0;
 export const activePlayers = (l: Lobby) => l.players.slice(0, l.n);
+export const hasPanicked = (l: Lobby, i: number) => ((l.panic ?? 0) & (1 << i)) !== 0;
+export const lookOf = (l: Lobby, i: number) => ({ color: (l.looks?.[i] ?? i) & 15, acc: (l.looks?.[i] ?? 0) >> 4 });
+export const nameOf = (l: Lobby, i: number) => {
+  const b = Uint8Array.from(l.names?.[i] ?? []);
+  const end = b.indexOf(0);
+  return new TextDecoder().decode(end < 0 ? b : b.slice(0, end)).trim();
+};
+export const encodeName = (name: string) => {
+  const bytes = new TextEncoder().encode(name.trim());
+  let n = Math.min(12, bytes.length);
+  // don't cut a multi-byte character in half
+  while (n > 0 && n < bytes.length && (bytes[n] & 0xc0) === 0x80) n--;
+  const out = new Array(12).fill(0);
+  bytes.slice(0, n).forEach((v, i) => (out[i] = v));
+  return out;
+};
 
 /** Signs base-layer transactions with the player's wallet. */
 export type WalletSigner = {
@@ -213,6 +232,33 @@ export class RugClient {
       })
       .instruction();
     return this.tx(this.base, wallet, [ix]);
+  }
+
+  /** Free play: the burner itself is the player (no wallet). Needs a little SOL for rent. */
+  async joinAsBurner(id: BN, discussSecs: number, voteSecs: number) {
+    const tx = await this.joinTx(this.burner.publicKey, id, new BN(0), discussSecs, voteSecs);
+    tx.sign(this.burner);
+    const sig = await this.base.sendRawTransaction(tx.serialize());
+    await this.base.confirmTransaction(sig, "confirmed");
+    return sig;
+  }
+
+  /** Cosmetic: color + accessory + nickname (base layer, burner signs). */
+  async setLook(l: Lobby, me: PublicKey, look: number, name: string) {
+    const ix = await this.program.methods
+      .setLook(look, encodeName(name))
+      .accountsPartial({ lobby: this.lobbyPda(l.lobbyId), seat: this.seatPda(l.lobbyId, me), signer: this.burner.publicKey })
+      .instruction();
+    return this.sendBurner(this.base, [ix]);
+  }
+
+  /** PANIC SELL: vote to end the discussion early (ER, burner signs). */
+  async panic(l: Lobby, me: PublicKey) {
+    const ix = await this.program.methods
+      .panic()
+      .accountsPartial({ lobby: this.lobbyPda(l.lobbyId), seat: this.seatPda(l.lobbyId, me), signer: this.burner.publicKey })
+      .instruction();
+    return this.sendBurner(await this.erConn(), [ix]);
   }
 
   /** Host: start + delegate the lobby, then delegate every seat (batched). */

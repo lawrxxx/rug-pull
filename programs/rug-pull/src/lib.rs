@@ -101,6 +101,8 @@ pub mod rug_pull {
             lobby.roles = [role::UNKNOWN; MAX_PLAYERS];
             lobby.last_eliminated = NONE;
             lobby.phase = phase::LOBBY;
+            lobby.looks = [0; MAX_PLAYERS];
+            lobby.names = [[0; 12]; MAX_PLAYERS];
             // rent for the lobby's (public, 0-member) ephemeral permission
             pay(
                 &ctx.accounts.player,
@@ -121,6 +123,7 @@ pub mod rug_pull {
         lobby.players[idx as usize] = player;
         lobby.alive |= 1 << idx;
         lobby.n += 1;
+        lobby.looks[idx as usize] = idx % 12;
 
         let seat = &mut ctx.accounts.seat;
         seat.lobby_id = lobby_id;
@@ -383,6 +386,42 @@ pub mod rug_pull {
         Ok(())
     }
 
+    /// Cosmetic: pick your degen's color (low 4 bits), accessory (high 4 bits)
+    /// and a nickname. Base layer, lobby phase only. Wallet or burner may sign.
+    pub fn set_look(ctx: Context<SetLook>, look: u8, name: [u8; 12]) -> Result<()> {
+        let signer = ctx.accounts.signer.key();
+        let seat = &ctx.accounts.seat;
+        let lobby = &mut ctx.accounts.lobby;
+        require!(lobby.phase == phase::LOBBY, RugError::WrongPhase);
+        require!(signer == seat.player || signer == seat.burner, RugError::NotYourSeat);
+        require!(seat.lobby_id == lobby.lobby_id, RugError::NotYourSeat);
+        lobby.looks[seat.index as usize] = look;
+        lobby.names[seat.index as usize] = name;
+        Ok(())
+    }
+
+    /// PANIC SELL: vote to end discussion early. Once more than half of the
+    /// alive players have panicked, voting opens immediately.
+    pub fn panic(ctx: Context<Panic>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let signer = ctx.accounts.signer.key();
+        let seat = &ctx.accounts.seat;
+        let lobby = &mut ctx.accounts.lobby;
+        require!(lobby.phase == phase::VOTING, RugError::WrongPhase);
+        require!(signer == seat.player || signer == seat.burner, RugError::NotYourSeat);
+        require!(seat.lobby_id == lobby.lobby_id, RugError::NotYourSeat);
+        require!(lobby.is_alive(seat.index), RugError::Eliminated);
+        if now >= lobby.vote_open {
+            return Ok(());
+        }
+        lobby.panic |= 1 << seat.index;
+        if (lobby.panic & lobby.alive).count_ones() * 2 > lobby.alive.count_ones() {
+            lobby.vote_open = now;
+            lobby.vote_close = now + lobby.vote_secs as i64;
+        }
+        Ok(())
+    }
+
     /// Commit the finished game and every seat back to Solana and undelegate.
     /// Remaining accounts: every seat, in order (writable).
     pub fn settle<'info>(ctx: Context<'info, Settle<'info>>) -> Result<()> {
@@ -515,6 +554,7 @@ fn open_round(lobby: &mut Lobby) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     lobby.phase = phase::VOTING;
     lobby.voted = 0;
+    lobby.panic = 0;
     lobby.vote_open = now + lobby.discuss_secs as i64;
     lobby.vote_close = lobby.vote_open + lobby.vote_secs as i64;
     Ok(())
@@ -663,6 +703,24 @@ pub struct Vote<'info> {
     pub seat: Account<'info, Seat>,
 }
 
+#[derive(Accounts)]
+pub struct SetLook<'info> {
+    #[account(mut, seeds = [LOBBY_SEED, &lobby.lobby_id.to_le_bytes()], bump)]
+    pub lobby: Account<'info, Lobby>,
+    #[account(seeds = [SEAT_SEED, &lobby.lobby_id.to_le_bytes(), seat.player.as_ref()], bump)]
+    pub seat: Account<'info, Seat>,
+    pub signer: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct Panic<'info> {
+    #[account(mut, seeds = [LOBBY_SEED, &lobby.lobby_id.to_le_bytes()], bump)]
+    pub lobby: Account<'info, Lobby>,
+    #[account(seeds = [SEAT_SEED, &lobby.lobby_id.to_le_bytes(), seat.player.as_ref()], bump)]
+    pub seat: Account<'info, Seat>,
+    pub signer: Signer<'info>,
+}
+
 #[vrf_callback]
 #[derive(Accounts)]
 pub struct VrfCallback<'info> {
@@ -718,6 +776,12 @@ pub struct Lobby {
     /// revealed roles: eliminated players as they go, everyone at the end
     pub roles: [u8; MAX_PLAYERS],
     pub winner: u8,
+    /// cosmetic: color (low 4 bits) + accessory (high 4 bits) per seat
+    pub looks: [u8; MAX_PLAYERS],
+    /// cosmetic: utf-8 nickname per seat (zero padded)
+    pub names: [[u8; 12]; MAX_PLAYERS],
+    /// bitmask of alive seats that hit PANIC SELL this round
+    pub panic: u8,
 }
 
 impl Lobby {
